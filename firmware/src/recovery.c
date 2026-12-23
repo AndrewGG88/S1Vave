@@ -32,6 +32,9 @@ static void recovery_step(void)
         return;
     }
     ota_service();
+#if FM1_BIG_SCREEN
+    fm1bs_service();                        /* FM-1 Big Screen (fm1bs_mirror.c) */
+#endif
     if (usb.ota_req) {
         usb.ota_req = 0;
         if (flash_ok) ota_session();         /* same validated updater as normal mode */

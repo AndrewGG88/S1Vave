@@ -69,6 +69,45 @@ static void lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
 
 static uint16_t lcd_fillbuf[240];
 
+#if FM1_BIG_SCREEN
+static void fm1bs_lcd(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride, uint16_t c);   /* fm1bs_mirror.c */
+#if FM1BS_PIC
+static volatile uint8_t fm1bs_pic;   /* the brightness by the picture (fm1bs_panel.c) */
+static uint16_t fm1bs_pic_c(uint16_t c);
+static const uint16_t *fm1bs_pic_row(const uint16_t *px, uint32_t w, uint32_t x, uint32_t y);
+#if FM1BS_FX
+static volatile uint8_t fm1bs_fx;
+static const uint16_t *fm1bs_fx_fill(uint16_t c, uint32_t x, uint32_t y, uint32_t w);
+static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px);
+#define FM1BS_FX_ON fm1bs_fx
+#else
+#define FM1BS_FX_ON 0
+#endif
+#endif
+#endif
+#if FM1_BIG_SCREEN
+static void lcd_fill_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+{
+    uint32_t i, n, k, sw;
+    sw = (uint16_t)((c >> 8) | (c << 8));
+    if (!w || !h || x >= 240u || y >= 240u)
+        return;
+    if (x + w > 240u)
+        w = 240u - x;
+    if (y + h > 240u)
+        h = 240u - y;
+    lcd_sync();
+    k = 240u / w * w;                       /* whole rows per transfer (narrow fills: one DMA) */
+    for (i = 0; i < k; i++)
+        lcd_fillbuf[i] = (uint16_t)sw;
+    lcd_window(x, y, x + w - 1u, y + h - 1u);
+    for (n = w * h; n; n -= k) {
+        if (k > n)
+            k = n;
+        lcd_data(lcd_fillbuf, k * 2u);
+    }
+}
+#else
 static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 {
     uint32_t i, n, k, sw;
@@ -90,7 +129,37 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
         lcd_data(lcd_fillbuf, k * 2u);
     }
 }
+#endif
+#if FM1_BIG_SCREEN
+static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
+{
+    fm1bs_lcd(x, y, w, h, 0, 0, c);       /* FM-1 Big Screen (fm1bs_mirror.c) */
+#if FM1BS_FX
+    if (FM1BS_FX_ON && w <= 240u) {   /* the sky (FM1BS_FX): a fill becomes rows of pixels */
+        uint32_t r_;
+        for (r_ = 0; r_ < h; r_++)
+            lcd_blit_raw(x, y + r_, w, 1, fm1bs_fx_fill(c, x, y + r_, w));
+        return;
+    }
+#endif
+#if FM1BS_PIC
+    lcd_fill_raw(x, y, w, h, fm1bs_pic_c(c));   /* the brightness: the picture (fm1bs_panel.c) */
+    return;
+#endif
+    lcd_fill_raw(x, y, w, h, c);
+}
+#endif
 
+
+#if FM1_BIG_SCREEN
+static void lcd_blit_raw(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
+{
+    if (!w || !h)
+        return;
+    lcd_window(x, y, x + w - 1u, y + h - 1u);
+    lcd_data(px, w * h * 2u);
+}
+#else
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
 {
     if (!w || !h)
@@ -98,6 +167,23 @@ static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint1
     lcd_window(x, y, x + w - 1u, y + h - 1u);
     lcd_data(px, w * h * 2u);
 }
+#endif
+#if FM1_BIG_SCREEN
+static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)
+{
+    fm1bs_lcd(x, y, w, h, px, w, 0);       /* FM-1 Big Screen (fm1bs_mirror.c) */
+#if FM1BS_PIC
+    if ((fm1bs_pic < 16u || FM1BS_FX_ON) && w <= 240u) {   /* the brightness: the picture, row by row (fm1bs_panel.c) */
+        uint32_t r_;
+        for (r_ = 0; r_ < h; r_++)
+            lcd_blit_raw(x, y + r_, w, 1, fm1bs_pic_row(px + r_ * w, w, x, y + r_));
+        return;
+    }
+#endif
+    lcd_blit_raw(x, y, w, h, px);
+}
+#endif
+
 
 #if BOARD_SMK37
 /* SMK-37 Pro ST7789V 240x240: the stock v016 table with a SWRESET in

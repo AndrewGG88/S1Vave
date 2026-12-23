@@ -18,6 +18,31 @@
  */
 /* the panel by name: buttons (fm1_in.buttons, fm1_input_edges, fm1_led_key: bit / id), the encoders
  * (fm1_enc_take); the 27 note keys are fm1_in.notes bit 0 (F3) .. 26 (G5), LED id 14 + key */
+/* FM-1 Big Screen (MIT, github.com/pfkellogg/fm1-big-screen): the screen over USB SysEx, only while the app asks */
+#include <stdint.h>
+#ifndef FM1_BIG_SCREEN
+#if defined(BOARD_SMK37) && BOARD_SMK37
+#define FM1_BIG_SCREEN 0                        /* (the FM-1's own keys and lights: not on the SMK-37) */
+#else
+#define FM1_BIG_SCREEN 1
+#endif
+#endif
+#if FM1_BIG_SCREEN
+#ifndef SXQ
+#define SXQ 512u
+#endif
+#define FM1BS_MASTER 1
+#define FM1BS_GLOW(c) (fm1_led_dim[c])
+#include <stdint.h>
+#define FM1BS_HELD 1
+static volatile uint8_t fm1bs_held_raw[16];   /* the app's presses, per column (fm1bs_mirror.c) */
+#define FM1BS_PIC 1   /* the screen's brightness, by the picture (fm1bs_panel.c) */
+#define FM1BS_BUFFER 6144u
+#define FM1BS_NAME "S1VAVE 2.0.1"
+static void fm1bs_service(void);   /* fm1bs_mirror.c */
+static void fm1bs_redraw(void);   /* the whole screen again: at the end of this file */
+static int32_t fm1bs_master = -1, fm1bs_master_pot = -1;   /* Big Knobs' MASTER (fm1bs_panel.c) */
+#endif
 #ifndef BOARD_SMK37
 #define BOARD_SMK37 0                           /* 1: the M-Vave SMK-37 (tools/build.py BOARD=smk37; hal/fm1_cc.h) */
 #endif
@@ -69,6 +94,23 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
 #include "fm1_audio.h"
 #if !BOARD_SMK37
 #include "fm1_adc.h"                            /* (SMK: smk_input.h stands in, MASTER = K1) */
+#if FM1_BIG_SCREEN
+/* Big Knobs: MASTER set from the app (fm1bs_mirror.c) until the real knob moves */
+static int32_t fm1bs_adc_read(uint32_t ch)
+{
+    int32_t v = fm1_adc_read(ch);
+    if (ch != FM1_ADC_MASTER || fm1bs_master < 0 || v < 0)
+        return v;
+    if (fm1bs_master_pot < 0)
+        fm1bs_master_pot = v;
+    else if (v > fm1bs_master_pot + 24 || v < fm1bs_master_pot - 24) {
+        fm1bs_master = -1;
+        return v;
+    }
+    return fm1bs_master;
+}
+#define fm1_adc_read fm1bs_adc_read
+#endif
 #endif
 #include "bootguard.h"
 
@@ -472,12 +514,18 @@ static void master_boot(void)
     }
 }
 
+#if FM1_BIG_SCREEN
+#include "fm1bs_mirror.c"           /* FM-1 Big Screen (MIT) */
+#endif
 static void platform_poll(void)
 {
     int32_t a;
     fm1_wdt_feed();
     usb_retry(fm1_ms);
     ota_service();
+#if FM1_BIG_SCREEN
+    fm1bs_service();                        /* FM-1 Big Screen (fm1bs_mirror.c) */
+#endif
     if (usb.ota_req) {
         usb.ota_req = 0;
         if (flash_ok)
@@ -575,4 +623,8 @@ void fm1_cstart(void)
     for (;;)
         platform_poll();
 }
+#endif
+#if FM1_BIG_SCREEN
+static volatile uint32_t fm1bs_full_pending;   /* FM-1 Big Screen: a new viewer: s1vave.c's main loop redraws it all */
+static void fm1bs_redraw(void) { fm1bs_full_pending = 1; }
 #endif
