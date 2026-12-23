@@ -213,7 +213,11 @@ static void fm1__key(uint32_t id, uint32_t closed)
 
 static void fm1__keys(uint32_t p)                  /* the keys of column p, just read */
 {
-    uint32_t r, raw = fm1_in.raw[p];
+    uint32_t r, raw = fm1_in.raw[p]
+#ifdef FM1BS_HELD
+        | fm1bs_held_raw[p]   /* FM-1 Big Screen: the app's presses (fm1bs_mirror.c) */
+#endif
+        ;
     for (r = 1; r < 5u; r++)
         if (FM1_KEYMAP[r][p] >= 0)
             fm1__key((uint32_t)FM1_KEYMAP[r][p], (raw >> r) & 1u);

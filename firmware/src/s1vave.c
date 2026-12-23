@@ -2523,6 +2523,13 @@ static void app_main(void)
             }
         }
 #endif
+#if FM1_BIG_SCREEN
+        if (fm1bs_full_pending) {               /* FM-1 Big Screen: a new viewer: everything drawn again */
+            fm1bs_full_pending = 0;
+            lcd_fill(0, 0, 240, 240, C_PANEL);
+            dirty_hdr = dirty_page = dirty_steps = dirty_tags = 1; hints_key = leds_q = 0xFFFFFFFFu; scope_state = 1; t_scope = 0;
+        }
+#endif
         {
         /* the screen: only what changed */
         idle_ok = 1;
