@@ -47,6 +47,9 @@ enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB
 #include "fm1_sys.h"
 #include "fm1_irq.h"
 #include "fm1_guard.h"
+#include "fm1_power.h"
+#include "fm1_dual.h"
+int s2_core1_start(uint32_t power_ok, uint32_t early);
 #if BOARD_SMK37
 #include "smk_input.h"                          /* keys with velocity, buttons, 8 encoders, LEDs, pads, faders, wheels */
 static void fm1_led_key_glow(uint32_t id, int on) { (void)id; (void)on; }   /* (no key LEDs: the pads glow) */
@@ -83,7 +86,7 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
 #endif
 #endif
 #ifndef APP_VER
-#define APP_VER "0.0"
+#define APP_VER "3.0"
 #endif
 
 bootguard_t bootguard __attribute__((section(".noinit")));
@@ -116,6 +119,11 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #else
 #define UAC_ONLY(x) ((void)0)
 #endif
+#if FELUCCA_UAC_OUT
+#define UAC_OUT_ONLY(x) x
+#else
+#define UAC_OUT_ONLY(x) ((void)0)
+#endif
 
 /* ---- flash: read anywhere; erase / program only the update's staging area and the settings sector */
 #if BOARD_SMK37
@@ -125,13 +133,19 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #define SETTINGS_MAX (4096u - 12u)              /* the sector minus the header (S1Vave keeps 32 programs in it) */
 #define BLOBS_AT 0x000F4000u                    /* S1Vave's sequencer patterns: 8 sectors below the settings, free on the FM-1 */
 #define NBLOB 8u
-#define PSECT_AT 0x00097000u                    /* the 99 programs: 2 sectors at the start of Felucca's store (FL_DATA) */
-#define NPSECT 2u
+#define PSECT_AT 0x00097000u                    /* legacy 99-program sectors (read-only migration) */
+#define NPSECT 3u
+#define WSECT_AT 0x0009A000u                    /* legacy draw/chop sector (read-only migration) */
+#define BSECT_AT 0x000A0000u                    /* 128 unified programs: 8 bank sectors (16 presets each, 0xA0000..0xA7FFF) */
+#define NBANK 8u
 #define FL_RANGE_OK(off, n) (FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, SETTINGS_AT, SETTINGS_AT + 0x1000u) || \
-                             FL_IN(off, n, BLOBS_AT, BLOBS_AT + NBLOB * 0x1000u) || FL_IN(off, n, PSECT_AT, PSECT_AT + NPSECT * 0x1000u))
+                             FL_IN(off, n, BLOBS_AT, BLOBS_AT + NBLOB * 0x1000u) || FL_IN(off, n, PSECT_AT, PSECT_AT + NPSECT * 0x1000u) || \
+                             FL_IN(off, n, WSECT_AT, WSECT_AT + 0x1000u) || FL_IN(off, n, BSECT_AT, BSECT_AT + NBANK * 0x1000u))
 #endif
 #include "fm1_flash.h"
 static uint8_t flash_ok;
+static uint32_t flash_id;                        /* the JEDEC id, shown when a save cannot use the flash */
+static uint8_t flash_known;                      /* the id was in the accepted list */
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
     uint8_t *d = dst;
@@ -147,6 +161,54 @@ static int st_read(uint32_t off, void *dst, uint32_t n)
     }
     return 0;
 }
+
+/* ---- Bluetooth MIDI (fm1-kit firmware/fk_ble): standalone BLE stack, priority 2 (below audio 3 and TIMER5 4).
+ * The FM-1 is a BLE-MIDI peripheral named APP_NAME XXXX. */
+#ifndef FK_BLE
+#define FK_BLE (!BOARD_SMK37)
+#endif
+#if FK_BLE
+#ifndef FK_BLE_NAME
+#define FK_BLE_NAME APP_NAME
+#endif
+#define FELUCCA_BLE_BOND 1
+#include "fk_ble_uid.h"
+#include "fk_ble.c"
+static volatile uint8_t fk_bond_new;
+static uint8_t fk_bond_rand[8], fk_bond_ltk[16];
+static uint16_t fk_bond_ediv;
+static void ble_app_bond(const uint8_t rand[8], uint16_t ediv, const uint8_t ltk[16])
+{
+    memcpy(fk_bond_rand, rand, 8u);
+    fk_bond_ediv = ediv;
+    memcpy(fk_bond_ltk, ltk, 16u);
+    RING_PUBLISH();
+    fk_bond_new = 1u;
+}
+static void ble_app_peer_id(const uint8_t irk[16], const uint8_t addr[6], uint8_t addr_rand)
+{
+    (void)irk; (void)addr; (void)addr_rand;
+}
+static void fk_ble_load_bond(const uint8_t rand[8], uint16_t ediv, const uint8_t ltk[16])
+{
+    ble_host_set_key(rand, ediv, ltk);
+}
+static int fk_ble_take_bond(uint8_t rand[8], uint16_t *ediv, uint8_t ltk[16])
+{
+    if (!fk_bond_new) return 0;
+    fk_bond_new = 0u;
+    RING_PUBLISH();
+    memcpy(rand, fk_bond_rand, 8u);
+    *ediv = fk_bond_ediv;
+    memcpy(ltk, fk_bond_ltk, 16u);
+    return 1;
+}
+#define FK_BLE_QUIET() fk_ble_quiet()
+#else
+#define FK_BLE_QUIET() 0
+static inline void fk_ble_load_bond(const uint8_t rand[8], uint16_t ediv, const uint8_t ltk[16]) { (void)rand; (void)ediv; (void)ltk; }
+static inline int fk_ble_take_bond(uint8_t rand[8], uint16_t *ediv, uint8_t ltk[16]) { (void)rand; (void)ediv; (void)ltk; return 0; }
+#endif
 
 static uint8_t recovery_active;
 #if BOARD_SMK37
@@ -227,7 +289,7 @@ static int sector_load(uint32_t at, void *p, uint32_t n)   /* 0: loaded; else p 
 }
 static int sector_save(uint32_t at, const void *p, uint32_t n)   /* p in RAM, n <= SETTINGS_MAX */
 {
-    uint32_t h[3] = {SETTINGS_MAGIC, n, 0}, took;
+    uint32_t h[3] = {SETTINGS_MAGIC, n, 0}, took, chk[3];
     int rc;
     if (!flash_ok || n > SETTINGS_MAX)
         return -1;
@@ -236,20 +298,54 @@ static int sector_save(uint32_t at, const void *p, uint32_t n)   /* p in RAM, n 
         return rc;
     if ((rc = fl_write(at + sizeof h, p, n)) != 0)
         return rc;
-    return fl_write(at, (const uint8_t *)h, sizeof h);   /* the header last: a cut save stays invalid */
+    if ((rc = fl_write(at, (const uint8_t *)h, sizeof h)) != 0)   /* the header last: a cut save stays invalid */
+        return rc;
+    /* prove it is really there; an unknown flash part may accept commands and ignore them */
+    if (st_read(at, chk, sizeof chk) || memcmp(chk, h, sizeof h))
+        return -3;
+    return 0;
 }
-static int settings_load(void *p, uint32_t n) { return sector_load(SETTINGS_AT, p, n); }
+static int settings_load(void *p, uint32_t n)
+{
+    static uint8_t buf[SETTINGS_MAX];
+    uint32_t h[3], m;
+    if (!flash_ok || n > sizeof buf || st_read(SETTINGS_AT, h, sizeof h) || h[0] != SETTINGS_MAGIC)
+        return -1;
+    m = h[1];
+    if (m == 0u || m > n)
+        return -1;
+    if (st_read(SETTINGS_AT + sizeof h, buf, m) || crc32(buf, m) != h[2])
+        return -1;
+    memset(p, 0, n);
+    memcpy(p, buf, m);
+    return 0;
+}
 static int settings_save(const void *p, uint32_t n) { return sector_save(SETTINGS_AT, p, n); }
 /* blob i (0..NBLOB-1): one more sector each, the same format (S1Vave: a sequencer pattern) */
 static int blob_load(uint32_t i, void *p, uint32_t n) { return i < NBLOB ? sector_load(BLOBS_AT + i * 0x1000u, p, n) : -1; }
 static int blob_save(uint32_t i, const void *p, uint32_t n) { return i < NBLOB ? sector_save(BLOBS_AT + i * 0x1000u, p, n) : -1; }
-/* program sector i (0..NPSECT-1): the same format (S1Vave: 50 user programs each) */
+/* program sector i (0..NPSECT-1): the same format (S2Vave: 33 user programs each) */
 static int psect_load(uint32_t i, void *p, uint32_t n) { return i < NPSECT ? sector_load(PSECT_AT + i * 0x1000u, p, n) : -1; }
 static int psect_save(uint32_t i, const void *p, uint32_t n)
 {
     if (i >= NPSECT) return -1;
     fm1_wdt_feed();                             /* (one save may erase several sectors in a row) */
     return sector_save(PSECT_AT + i * 0x1000u, p, n);
+}
+/* wave sector: custom OSC DRAW tables & OSC CHOP masks for the 99 programs (legacy read-only migration) */
+static int wsect_load(void *p, uint32_t n) { return sector_load(WSECT_AT, p, n); }
+static int wsect_save(const void *p, uint32_t n)
+{
+    fm1_wdt_feed();
+    return sector_save(WSECT_AT, p, n);
+}
+/* unified bank sector i (0..NBANK-1): 16 (patch + draw/chop) presets per 4 KiB sector */
+static int bsect_load(uint32_t i, void *p, uint32_t n) { return i < NBANK ? sector_load(BSECT_AT + i * 0x1000u, p, n) : -1; }
+static int bsect_save(uint32_t i, const void *p, uint32_t n)
+{
+    if (i >= NBANK) return -1;
+    fm1_wdt_feed();
+    return sector_save(BSECT_AT + i * 0x1000u, p, n);
 }
 #if BOARD_SMK37
 /* the store's owner (the kit's convention, smk_store.h): our tag, load as ever; anything else (the stock settings,
@@ -278,6 +374,12 @@ static void smk_owner_check(void)
         fm1_wdt_feed();
         fl_erase4k(PSECT_AT + i * 0x1000u, &took);
     }
+    fm1_wdt_feed();
+    fl_erase4k(WSECT_AT, &took);
+    for (i = 0; i < NBANK; i++) {
+        fm1_wdt_feed();
+        fl_erase4k(BSECT_AT + i * 0x1000u, &took);
+    }
     fl_erase4k(OWNER_AT, &took);
     fl_write(OWNER_AT, want, 16);
     smk_store_cleared = 1;
@@ -292,11 +394,20 @@ static void smk_trim_read(void)
 #endif
 
 /* ---- MIDI over USB: 4-byte USB-MIDI packets, cable 0 */
-static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)   /* 1: a message (status, data 1, data 2) */
+static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)   /* 1 (USB) or 3 (BT): a message (status, data 1, data 2) */
 {
     uint32_t pk;
-    if (mi_r == mi_w)
+    if (mi_r == mi_w) {
+#if FK_BLE
+        if (fk_ble_get(&pk)) {
+            *st = (uint8_t)(pk >> 8);
+            *d1 = (uint8_t)(pk >> 16);
+            *d2 = (uint8_t)(pk >> 24);
+            return 3;
+        }
+#endif
         return 0;
+    }
     pk = midi_in_q[mi_r % MQ];
     mi_r++;
     *st = (uint8_t)(pk >> 8);
@@ -306,7 +417,11 @@ static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)   /* 1: a message (st
 }
 static void midi_send(uint32_t st, uint32_t d1, uint32_t d2)   /* from the main loop only */
 {
-    midi_out_event((st >> 4) | st << 8 | (d1 & 0x7Fu) << 16 | (d2 & 0x7Fu) << 24);
+    const uint32_t pk = (st >> 4) | st << 8 | (d1 & 0x7Fu) << 16 | (d2 & 0x7Fu) << 24;
+    midi_out_event(pk);
+#if FK_BLE
+    (void)fk_ble_send(pk);
+#endif
 }
 
 /* ---- the timer: 10 kHz key scan, milliseconds, USB at 2 kHz. It outranks the audio ISR; nested in a
@@ -376,7 +491,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         uint32_t i, b;
         for (i = 0; i < HALF_WORDS; i++)
             o[i] = 0;
-        if (engine_ready) {
+        if (engine_ready && !FK_BLE_QUIET()) {
         UAC_ONLY(uac_render_start());
         app_audio(o, HALF_FRAMES);
         for (i = 0; i < HALF_WORDS; i++) {
@@ -387,6 +502,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             UAC_ONLY(uac_tap(o + 2u * b, 32u));   /* the computer records what the speaker plays */
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
+        UAC_OUT_ONLY(uac_play(o, HALF_FRAMES));
         }
         fm1_audio_ack_half();
     }
@@ -400,6 +516,16 @@ static int32_t batt_raw;
 static uint32_t batt_poll_t;
 static int32_t batt_bars_last = 4;
 
+static inline int platform_usb_active(void)
+{
+    return usb.config && !usb.suspended;
+}
+
+static inline int32_t platform_battery_raw(void)
+{
+    return batt_raw / 16;
+}
+
 static void batt_boot(void)
 {
     uint32_t i;
@@ -409,7 +535,11 @@ static void batt_boot(void)
         int32_t b = fm1_adc_read(FM1_ADC_BATT);
         if (b > 0) { sum += b; count++; }
     }
-    if (count > 0) batt_raw = (sum / count) * 16;
+    if (count > 0) {
+        int32_t val = sum / count;
+        batt_raw = val * 16;
+        batt_bars_last = val >= 618 ? 4 : val >= 590 ? 3 : val >= 561 ? 2 : val >= 530 ? 1 : 0;
+    }
 }
 
 static inline void batt_poll(void)
@@ -427,31 +557,31 @@ static inline void batt_poll(void)
 
 static inline int32_t platform_battery_bars(void)
 {
-    if (usb.config) return 4;
+    if (platform_usb_active()) return 4;
     int32_t val = batt_raw / 16;
     if (val == 0) return 4;
 
-    /* Calibrated FM-1 SARADC PB1 thresholds with hysteresis:
-     * Full / 4 bars: >= 585 (drop at 578)
-     * Good / 3 bars: >= 555 (drop at 548)
-     * Mid  / 2 bars: >= 525 (drop at 518)
-     * Low  / 1 bar:  >= 490 (drop at 482)
-     * Crit / 0 bars: < 482 (blinking)
+    /* Calibrated FM-1 SARADC PB1 Li-Po thresholds (~155.15 counts/V, 1:2 divider, 3.3V ref) with hysteresis:
+     * 4 bars (~>= 3.98V): enter >= 618, drop < 612
+     * 3 bars (~>= 3.80V): enter >= 590, drop < 584
+     * 2 bars (~>= 3.62V): enter >= 561, drop < 557 (matches fm1/felucca-bsp low-battery boundary)
+     * 1 bar  (~>= 3.42V): enter >= 530, drop < 524
+     * 0 bars (<  ~3.42V): blinking red
      */
     int32_t b = batt_bars_last;
     if (b >= 4) {
-        if (val < 578) b = 3;
+        if (val < 612) b = 3;
     } else if (b == 3) {
-        if (val >= 588) b = 4;
-        else if (val < 548) b = 2;
+        if (val >= 618) b = 4;
+        else if (val < 584) b = 2;
     } else if (b == 2) {
-        if (val >= 558) b = 3;
-        else if (val < 518) b = 1;
+        if (val >= 590) b = 3;
+        else if (val < 557) b = 1;
     } else if (b == 1) {
-        if (val >= 528) b = 2;
-        else if (val < 482) b = 0;
+        if (val >= 561) b = 2;
+        else if (val < 524) b = 0;
     } else {
-        if (val >= 490) b = 1;
+        if (val >= 530) b = 1;
     }
     batt_bars_last = b;
     return b;
@@ -477,6 +607,9 @@ static void platform_poll(void)
     int32_t a;
     fm1_wdt_feed();
     usb_retry(fm1_ms);
+#if FK_BLE
+    fk_ble_poll();
+#endif
     ota_service();
     if (usb.ota_req) {
         usb.ota_req = 0;
@@ -526,6 +659,9 @@ void fm1_cstart(void)
 {
     extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
     extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
+    extern uint32_t _dsp_start[], _dsp_end[], _dsp_load[];
+    extern uint32_t _dspt_start[], _dspt_end[], _dspt_load[];
+    uint32_t power_ok, early;
     uint32_t *s, *d, p3, boot_mode;
     fm1_time_init();
     fm1_reset_reason();
@@ -541,16 +677,32 @@ void fm1_cstart(void)
     for (d = _pool_start; d < _pool_end; d++) *d = 0;
     for (s = _data_load, d = _data_start; d < _data_end; s++, d++) *d = *s;
     for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++) *d = *s;
+    for (s = _dsp_load, d = _dsp_start; d < _dsp_end; s++, d++) *d = *s;
+    for (s = _dspt_load, d = _dspt_start; d < _dspt_end; s++, d++) *d = *s;
+    fm1_code_sync();
     fm1_mailbox_clear();
-    fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS | FM1_GUARD_PC);
+    power_ok = (uint32_t)fm1_power_init();
+    early = fm1_crash.magic == FM1_CRASH_MAGIC && fm1_crash.early;
+    fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS);
     fm1_boot.p3_rst = (uint8_t)p3;
     if (boot_mode == BOOT_RECOVERY || recovery_key())
         recovery_main();                        /* OCT- at power-on: the USB rescue */
 #if BOARD_SMK37
     smk_jedec = FL_FAR(fl_jedec_ram)();         /* (the panel check shows it: units may carry another part) */
-    flash_ok = FL_JEDEC_OK(smk_jedec);
+    flash_id = smk_jedec;
+    flash_known = (uint8_t)FL_JEDEC_OK(smk_jedec);
+    flash_ok = flash_known || (flash_id != 0u && flash_id != 0xFFFFFFu);
 #else
-    flash_ok = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
+    flash_id = FL_FAR(fl_jedec_ram)();
+    flash_known = (uint8_t)FL_JEDEC_OK(flash_id);
+    /* an unlisted part is allowed: the save verifies itself by reading back */
+    flash_ok = flash_known || (flash_id != 0u && flash_id != 0xFFFFFFu);
+#endif
+#if FK_BLE
+    {
+        static uint8_t uid[16];
+        fk_ble_attach(flash_ok && FL_FAR(fk_ble_uid_ram)(uid) == 0 ? uid : 0);
+    }
 #endif
     ota_boot_cleanup();
     lcd_init();
@@ -563,6 +715,12 @@ void fm1_cstart(void)
     smk_trim_read();                            /* (after fm1_input_init: it sets the defaults first) */
     smk_owner_check();
 #endif
+#if MELODEE_DUAL_CORE
+    s2_core1_start(power_ok, early);
+#else
+    (void)power_ok; (void)early;
+#endif
+    fm1_guard_enable(FM1_GUARD_PC);
     fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);   /* (abuf is zero: .bss) */
     usb_start();
 #if FELUCCA_UART

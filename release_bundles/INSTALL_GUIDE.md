@@ -1,64 +1,75 @@
-# S1Vave Installation Guide (DAW Plugin)
+# S1Vave V3.0 Installation Guide (DAW Plugins, Bundles & Sound Banks)
 
-S1Vave runs natively inside your DAW via the free VIBE FM host plugin (VST3, CLAP, AU).
-
----
-
-## Step 1: Install the Free VIBE FM Host Plugin
-
-Download and run the official installer for your operating system by Sven Trogus (zvenson):
-
-* **Windows (10 / 11)**: [Download VIBE FM Windows Setup (.exe)](https://thefirmwarehub.com/fw/vibe/VIBE-FM-VST-0.7.9-Windows-Setup.exe)
-* **macOS (11+, Apple Silicon and Intel)**: [Download VIBE FM macOS Package (.pkg)](https://thefirmwarehub.com/fw/vibe/VIBE-FM-0.7.9-macOS.pkg)
-* **Linux (Ubuntu / Debian x86_64)**: [Download .deb package](https://thefirmwarehub.com/fw/vibe/vibe-fm-vst_0.7.9-1_amd64.deb)
-* **Linux (Fedora x86_64)**: [Download .rpm package](https://thefirmwarehub.com/fw/vibe/vibe-fm-vst-0.7.9-1.x86_64.rpm)
-* **Linux (Generic / Any distribution)**: [Download .tar.gz with install.sh](https://thefirmwarehub.com/fw/vibe/VIBE-FM-VST-0.7.9-Linux.tar.gz)
-* **Raspberry Pi / ARM64 (Debian / Pi OS)**: [Download ARM64 .deb](https://thefirmwarehub.com/fw/vibe/vibe-fm-vst_0.7.9-1_arm64.deb)
-* **Raspberry Pi / ARM64 (Fedora)**: [Download ARM64 .rpm](https://thefirmwarehub.com/fw/vibe/vibe-fm-vst-0.7.9-1.aarch64.rpm)
-* **Raspberry Pi / ARM64 (Generic)**: [Download ARM64 .tar.gz](https://thefirmwarehub.com/fw/vibe/VIBE-FM-VST-0.7.9-Linux-arm64.tar.gz)
+S1Vave V3.0 runs in your DAW as a **self-contained Native JUCE Plugin** (recommended) or inside the free **VIBE FM** host plugin. All installers and bundles are published on [GitHub Releases](https://github.com/AndrewGG88/S1Vave/releases/latest).
 
 ---
 
-## Step 2: Install S1Vave
+## Option 1 (Recommended): Native JUCE Plugin (VST3 / AU / Standalone)
 
-### Option A: Windows (Automatic Installer)
-Run `S1Vave-v2.0-Windows-Setup.exe`.
-This automatically installs the engine, metadata, icon, and custom web interface into the VIBE FM firmware directories:
-* User folder: `%APPDATA%\VIBE FM\Firmware`
-* System folder: `C:\ProgramData\VIBE FM\Firmware`
+No WebView2, no Wasmtime overhead, full variable-buffer stability across FL Studio, Ableton Live, Logic Pro, Reaper, Cubase, and Bitwig — plus exclusive **1x–4x Multi-Engine Unison** (`DET`, `SPR`, `Free-Phase`).
 
-### Option B: macOS, Linux, and Windows (Drag and Drop)
-1. Open your DAW (Ableton Live, FL Studio, Reaper, Bitwig, Cubase, Logic Pro).
-2. Insert **VIBE FM VST** (or AU / CLAP) onto a MIDI track.
-3. Drag the downloaded `s1vave.zip` file directly onto the VIBE FM plugin window (do not unzip it).
-4. S1Vave will immediately unpack, install, and start playing.
+### Windows x64
+- **Installer (Recommended)**: Download and run **`S1Vave-Windows-Setup.exe`**. Select any combination of:
+  - Native 64-bit VST3 Plugin (`C:\Program Files\Common Files\VST3\S1Vave.vst3`)
+  - Standalone Application (`S1Vave.exe` + Start Menu shortcut)
+  - Official V3.0 Factory Sound Bank (`Documents\S1Vave\s1vave_factory_v3.fxb`)
+- **Portable Archive**: Unzip **`S1Vave-Windows-x64.zip`** and run `install_vst3.ps1` with PowerShell (or copy `S1Vave.vst3` manually to `C:\Program Files\Common Files\VST3\`).
 
-### Option C: Manual File Placement
-Extract `s1vave.zip` and place `s1vave.wasm`, `s1vave.json`, `s1vave.png`, and the `s1vave.editor` folder into:
-* **macOS**: `~/Library/Application Support/VIBE FM/Firmware` (In Finder: Go -> Go to Folder...)
-* **Windows**: `%APPDATA%\VIBE FM\Firmware`
-* **Linux**: `~/.local/share/VIBE FM/Firmware`
+### macOS Universal (Apple Silicon & Intel, macOS 11+)
+- **Installer (Recommended)**: Download and run **`S1Vave-macOS-Universal.pkg`**. Choose any combination of VST3 (`/Library/Audio/Plug-Ins/VST3/`), AU (`/Library/Audio/Plug-Ins/Components/`), and Standalone (`/Applications/S1Vave.app`).
+  - *Unsigned build note*: If macOS Gatekeeper warns on first launch, right-click the installer/app → **Open**, or run:
+    ```bash
+    xattr -cr /Library/Audio/Plug-Ins/VST3/S1Vave.vst3 /Library/Audio/Plug-Ins/Components/S1Vave.component /Applications/S1Vave.app
+    ```
+- **Portable Archive**: Unzip **`S1Vave-macOS-Universal.zip`** and copy `S1Vave.vst3`, `S1Vave.component`, and `S1Vave.app` into the folders above.
 
----
-
-## Step 3: Play and Automate
-
-1. Select **S1VAVE** from the top firmware dropdown menu in the plugin window.
-2. The custom S1Vave web editor will open showing all synth controls.
-3. All parameters are exposed to your DAW for automation and MIDI hardware controller mapping.
-
----
-
-## Troubleshooting (Blank White Screen on Windows / Ableton Live 12)
-
-If the VIBE FM plugin window opens as a blank white screen in Ableton Live 12 or another Windows DAW:
-1. Install or repair the **Microsoft Edge WebView2 Runtime** (Evergreen Bootstrapper) and restart your DAW.
-2. Right-click the plugin in Ableton's browser to toggle **Auto-Scale Plugin Window**, or set environment variable `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu` if GPU compositing conflicts with your graphics driver.
+### Linux x64
+- **Debian / Ubuntu Package (Recommended)**: Download **`S1Vave-Linux-x64.deb`** and install:
+  ```bash
+  sudo dpkg -i S1Vave-Linux-x64.deb
+  ```
+  Installs `/usr/lib/vst3/S1Vave.vst3`, `/usr/bin/s1vave`, desktop shortcut, and `/usr/share/s1vave/s1vave_factory_v3.fxb`.
+- **Portable Tarball**: Extract **`S1Vave-Linux-x64.tar.gz`** and run `./install.sh` (installs VST3 to `~/.vst3/`, Standalone to `~/.local/bin/s1vave`, and factory bank to `~/Documents/S1Vave/`).
 
 ---
 
-## Credits and Licenses
+## Option 2: VIBE FM Host Plugin (`s1vave.zip`)
 
-* S1Vave Synthesizer: Andrew GG (GNU General Public License v3.0)
-* VIBE FM Plugin and OberVave: Sven Trogus (zvenson, https://thefirmwarehub.com/vibe/)
+S1Vave V3.0's VIBE package is built against **VIBE FM SDK 31** (`Protokoll 7`, **Two-Flow `VIBE_PARALLEL_AUDIO`**).
 
+1. Install the free **VIBE FM** host plugin using **zvenson's official installer** for your OS from [https://thefirmwarehub.com/vibe/](https://thefirmwarehub.com/vibe/). *(S1Vave distributes only the `s1vave.zip` package for VIBE FM, not an installer for VIBE FM.)*
+2. Drag **`s1vave.zip`** directly onto the VIBE FM plugin window (do not unzip it), **or** extract it manually to:
+   - **Windows**: `%APPDATA%\VIBE FM\Firmware`
+   - **macOS**: `~/Library/Application Support/VIBE FM/Firmware`
+   - **Linux**: `~/.local/share/VIBE FM/Firmware`
+3. Select **S1VAVE** from the top firmware dropdown.
+
+### Troubleshooting (Blank White Screen or Crashes on Windows)
+- If VIBE FM opens as a blank white window in **Ableton Live 12 / Windows**, install or repair **Microsoft Edge WebView2 Runtime**, toggle **Auto-Scale Plugin Window**, or set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu`.
+- If FL Studio on Windows reports crashes when unloading/reloading `VIBE FM VST.vst3`, switch to the **Native JUCE `S1Vave.vst3`** (Option 1 above).
+
+---
+
+## Additional Bundles
+
+- **`S1Vave-Hardware-Firmware.zip`**: All `.fwsc` packages (FM-1 + SMK-37 Pro/Elite/MKE-P37), `fm1_install.py`, `SHA256SUMS`, and hardware guides.
+- **`S1Vave-Sound-Banks.zip`**: Official V3.0 Factory Sound Bank (`s1vave_factory_v3.fxb`) + bank guide.
+- **`S1Vave-Manual-Offline.zip`**: Complete offline HTML Owner's Manual (`S1VAVE_V3_GUIDE.html`) with all 27 snapshots.
+
+---
+
+## Quick Sound Bank Management (`.fxp` / `.fxb` / Hardware Sync)
+
+S1Vave V3.0 stores **128 unified presets** (8 banks × 16: `001–095` factory, `096–128` user `INIT`).
+
+- **Load / Save Files**: Use **`LOAD` / `SAVE`** (Native JUCE) or the `.fxp`/`.fxb` buttons (VIBE FM, folder `Music/VIBE FM/s1vave/`). Both **V3.0 (128-slot)** and legacy **V2.0 (99-slot)** `.fxb` banks are supported.
+- **Single-Patch Sync**: Use **`GRAB` / `SEND`** to pull or push the currently selected slot over USB-MIDI SysEx.
+- **Full-Bank Backup & Sync**: Always run **`GRAB 128`** (Native JUCE) or **`GRAB ALL`** (VIBE FM) to save a `.fxb` backup **before** sending a new bank. **`SEND 128`** / **`SEND ALL`** displays a confirmation dialog defaulting to **Cancel** to prevent accidental overwrites.
+- **Sequencer Sync (VIBE FM)**: Pull/push dual-track patterns with **`GRAB SEQ` / `SEND SEQ`**, back up as `.s1seq`, or export Standard MIDI Files (`.mid`).
+
+---
+
+## Credits & Licenses
+
+- **S1Vave V3.0 Synthesizer & Native Plugin**: Andrew GG (`GPL-3.0-only`)
+- **VIBE FM Plugin & OberVave**: Sven Trogus (zvenson, [thefirmwarehub.com/vibe](https://thefirmwarehub.com/vibe/))

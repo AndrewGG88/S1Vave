@@ -1,142 +1,107 @@
-# S1Vave: Deployment & Web Integration Handover
+# S1Vave V3.0 — Deployment & Release Checklist
 
-> **Target Audience**: Web Developer / Backend Agent / Deployment Agent  
 > **Repository**: [https://github.com/AndrewGG88/S1Vave.git](https://github.com/AndrewGG88/S1Vave.git) (Branch: `master`)  
-> **Local Source Directory**: `s1vave-main/` (inside `g:\S-1 M-Vave Firmware\s1vave-main`)  
-> **Firmware Package**: `build/s1vave-1.0.fwsc` (Target ID: `FM-1_950`)  
+> **Release Version**: `3.0` (`VERSION`)  
+> **Target Devices**: M-VAVE FM-1 (`s1vave-3.0.fwsc`), M-VAVE SMK-37 Pro / Elite / MKE-P37 (`s1vave-3.0-smk37*.fwsc`)  
+> **Software Targets**: Native JUCE VST3/AU/Standalone (`vst3/`), VIBE FM SDK 31 Two-Flow (`docs/firmware/vibe/`), WebMIDI Editor (`web/editor/`), Browser Simulator (`docs/sim/`)  
 > **Author & Brand**: Andrew GG (`BY ANDREW GG`)  
 > **License**: GNU General Public License v3.0 (`GPL-3.0-only`)
 
 ---
 
-## 1. Project Context & Current State
+## 1. Pre-Release Build Pipeline
 
-**S1Vave** is an open-source custom firmware for the **M-VAVE FM-1** hardware synthesizer (JieLi AC791N 32-bit RISC core) that achieves 1:1 acoustic, functional, and MIDI CC parity with the **Roland AIRA Compact S-1 Tweak Synth** (heritage of the Roland SH-101).
+Run the unified build pipeline from the workspace root to rebuild and verify all hardware and WebAssembly targets:
 
-### Key Accomplishments Completed in this Workspace:
-1. **Clean-room DSP Engine**: 8-voice polyphony (Mono, Unison, Poly, Chord), 4-pole 24 dB/oct state-variable filter, analog-calibrated ADSR envelopes, OSC DRAW, OSC CHOP, Riser/Downer, and Roland stereo FX suite.
-2. **Visual & Splash Identity**: Custom splash screen integrated into firmware (`firmware/src/splash_s1vave.h`) and web simulator featuring Andrew GG's 3D cyber orb and `BY ANDREW GG` typography in electric cyan (`#0ebafb`).
-3. **Hardware Verified**: Compiled and flashed to physical M-VAVE FM-1 hardware over USB-MIDI.
-4. **WebAssembly Simulator**: Compiled and verified running in `docs/sim/s1vave.wasm` and `web/sim/s1vave.wasm`.
-5. **Sanitization & Repository Sync**: All obsolete temporary files and old scripts purged. Git history committed and pushed cleanly to the private GitHub repository `https://github.com/AndrewGG88/S1Vave.git`.
+```powershell
+python build_all.py
+```
+
+This updates:
+1. **Hardware firmware (`.fwsc`)** via WSL JieLi toolchain (`s1vave-3.0.fwsc`, `s1vave-3.0-smk37.fwsc`, `s1vave-3.0-smk37-elite.fwsc`, `s1vave-3.0-smk37-mke.fwsc`).
+2. **Browser simulator WASM** (`docs/sim/s1vave.wasm` + copy to `web/sim/s1vave.wasm`).
+3. **VIBE FM SDK 31 Two-Flow package** (`docs/firmware/vibe/s1vave.wasm`, `docs/firmware/vibe/s1vave.zip`, and `release_bundles/s1vave.zip`).
+
+Update checksum manifests and regenerate the offline HTML owner's manual if docs changed:
+
+```bash
+python3 tools/build_guide_html.py
+```
+
+Verify checksum files:
+- [docs/firmware/SHA256SUMS](docs/firmware/SHA256SUMS) (FM-1, SMK-37, and VIBE FM artifacts)
+- [docs/firmware/smk37/SHA256SUMS](docs/firmware/smk37/SHA256SUMS) (SMK-37 variants)
+
+### Repository Hygiene Checks
+- Ensure `third_party/fm1-kit/.git` is **not** present (it must be vendored cleanly as regular files so GitHub Actions `release.yml` builds BLE MIDI cleanly without broken gitlinks).
+- Ensure historical release binaries (e.g., `docs/firmware/s1vave-2.0.1.fwsc` and `smk37/s1vave-2.0.1-*.fwsc`) are untouched.
+- Ensure `vst3/build/` and `vst3/JUCE/` remain ignored by `vst3/.gitignore`.
 
 ---
 
-## 2. Firmware Compilation Pipeline (Linux / VPS / Docker)
+## 2. GitHub Release & Automated CI Workflows
 
-The firmware is designed to be built on Linux x86_64 (or WSL2 / Docker) due to the proprietary JieLi AC79 SDK compiler.
+Both GitHub Actions workflows trigger automatically when a `v*` tag is pushed:
 
-### Prerequisites (Ubuntu / Debian / Docker)
+1. **Firmware Release Workflow** ([.github/workflows/release.yml](.github/workflows/release.yml)):
+   - Runs `zvenson/fm1-build/.github/workflows/build.yml@v1`
+   - Builds `BOARD=smk37`, `BOARD=smk37 MODEL=elite`, `BOARD=smk37 MODEL=mke`, and FM-1 `.fwsc` packages
+   - Signs/attests and attaches `build/*.fwsc` to the GitHub Release.
+2. **Native JUCE Plugin & Release Bundles Workflow** ([.github/workflows/plugin.yml](.github/workflows/plugin.yml)):
+   - **Windows (`windows-latest`)**: `S1Vave-Windows-Setup.exe` (Inno Setup: Native VST3 + Standalone + Factory Bank) & `S1Vave-Windows-x64.zip`
+   - **macOS (`macos-latest`)**: `S1Vave-macOS-Universal.pkg` (VST3 + AU + Standalone `arm64 + x86_64`) & `S1Vave-macOS-Universal.zip`
+   - **Linux (`ubuntu-latest`)**: `S1Vave-Linux-x64.deb` (Debian/Ubuntu) & `S1Vave-Linux-x64.tar.gz` (with `install.sh`)
+   - **Platform-Independent Bundles (`bundles` job)**: `S1Vave-Hardware-Firmware.zip`, `s1vave.zip` (VIBE FM drag-and-drop), `S1Vave-Sound-Banks.zip`, and `S1Vave-Manual-Offline.zip`
+   - Uploads all artifacts and attaches all 10 bundles to the GitHub Release using stable, version-independent names for `https://github.com/AndrewGG88/S1Vave/releases/latest/download/<asset>`.
+
+### Stable Direct Download URLs (GitHub Releases)
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-Windows-Setup.exe`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-Windows-x64.zip`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-macOS-Universal.pkg`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-macOS-Universal.zip`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-Linux-x64.deb`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-Linux-x64.tar.gz`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-Hardware-Firmware.zip`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/s1vave.zip`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-Sound-Banks.zip`
+- `https://github.com/AndrewGG88/S1Vave/releases/latest/download/S1Vave-Manual-Offline.zip`
+
+### Publishing `v3.0`
 ```bash
-sudo apt update
-sudo apt install -y python3 python3-pip git build-essential
-pip3 install Pillow
+git status
+git add -A
+git commit -m "release: S1Vave V3.0 — Dual-Osc, 7 Filters, LFO 2, Stereo FX, 128 Presets & Native Plugin"
+git tag v3.0
+git push origin master --tags
 ```
 
-### Toolchain Setup
-```bash
-cd s1vave-main
-./tools/get_toolchain.sh
-```
-Or export the environment variables if already installed on the VPS:
-```bash
-export JIELI_TOOLCHAIN="/path/to/jieli/toolchain"
-export AC79_SDK="/path/to/fw-AC79_AIoT_SDK"
-```
-
-### Build Commands
-```bash
-# 1. Compile firmware package:
-./build.sh --release 1.0
-
-# Result:
-# Output binary: build/s1vave-1.0.fwsc (610 KB)
-# Disassembly:   build/s1vave.dis
-# Identity:      FM-1_950
-```
-
-### Compiler Constraints (Important for any C changes):
-- **Integer only**: No `float` or `double`. Uses Q15 fixed-point arithmetic.
-- **No 64-bit division**: `int64_t / int64_t` requires `__udivdi3`, which will trigger a linker error.
-- **ROM trap**: Addresses in `0xFFC00000..0xFFCFFFFF` trigger build errors.
+After the workflows finish, paste the contents of [release_bundles/RELEASE_NOTES_v3.0.md](release_bundles/RELEASE_NOTES_v3.0.md) into the GitHub Release body (all 10 bundles + individual `.fwsc` files are attached automatically by `release.yml` and `plugin.yml`).
 
 ---
 
-## 3. WebAssembly Simulator Build Pipeline
+## 3. VIBE FM Hub Auto-Ingest
 
-The web simulator runs the exact C firmware sources in the browser via WebAssembly (compiled with Zig and Binaryen Asyncify).
+The VIBE FM Hub (`thefirmwarehub.com`) reads:
+- [fmhub.json](fmhub.json) (synth description, author, kinds, hosted simulator & editor URLs)
+- [docs/firmware/vibe/s1vave.wasm](docs/firmware/vibe/s1vave.wasm) (SDK 31 Two-Flow, `VIBE_PARALLEL_AUDIO`, `vibe_wasm_flows = 2`)
+- [docs/firmware/vibe/s1vave.zip](docs/firmware/vibe/s1vave.zip) (complete package with custom `.editor` webview)
 
-### Build Command:
-```bash
-cd s1vave-main
-sh web/sim/build.sh
-```
-- **Output files**: `docs/sim/s1vave.wasm` and `web/sim/s1vave.wasm` (~166 KB).
-- **Prerequisites**: `zig` (0.11+) and `wasm-opt` (Binaryen).
-
-### Local Testing:
-```bash
-python3 -m http.server 8737 -d docs/sim
-```
-- Virtual Synth URL: `http://localhost:8737/`
-- Calibration Studio URL: `http://localhost:8737/editor/`
+Verify `s1vave.wasm` passes `vibe-check.mjs` before tagging any release.
 
 ---
 
-## 4. Web Flasher & Online Installer Implementation
+## 4. Self-Hosting & External Mirrors
 
-The user plans to host 1-click web flashing directly on their own domain/VPS rather than waiting for third-party firmware hubs.
+All open-source web tools live directly in this repository and can be self-hosted independently:
+- **Browser Simulator**: `docs/sim/` (`index.html`, `s1vave.wasm`, `sim.js`, `worklet.js`, `logo.svg`) — built with `sh web/sim/build.sh`.
+- **WebMIDI Patch Editor**: `web/editor/` (V3.0 128-preset editor, `0xFF` live sentinel, `CC 33–58`, `CC 108`, `CC 109`).
+- **Firmware Packages**: `docs/firmware/` (`s1vave-3.0.fwsc`, `smk37/s1vave-3.0-smk37*.fwsc`).
 
-### How the FM-1 Browser Flasher Works:
-The M-VAVE FM-1 update protocol runs entirely in the browser using the standard **WebMIDI API** (or WebUSB via WebHID):
-1. **Device Connection**: Request MIDI access via `navigator.requestMIDIAccess({ sysex: true })`.
-2. **Identification**: Listen for the FM-1 device name (`M-VAVE FM-1` or `Felucca 5` or `FM-1_950`).
-3. **Enter Update Mode**: Send the handshake SysEx message to put the hardware into OTA bootloader mode.
-4. **Binary Upload**: Read the `.fwsc` file (`s1vave-1.0.fwsc`) and stream it in 256-byte chunks with CRC32 verification.
-5. **Reboot**: Send the reboot SysEx packet; the device automatically restarts with S1Vave.
-
-> **Protocol Reference**: The complete, tested Python implementation is in [`tools/fm1_install.py`](file:///g:/S-1%20M-Vave%20Firmware/s1vave-main/tools/fm1_install.py). Use `fm1_install.py` as the blueprint to write the JavaScript WebMIDI flasher module.
+> **Note:** External websites that mirror or host these tools (including **`andrewgg.one`**) are separate, closed-source proprietary sites (**All Rights Reserved**). They are **not** part of this repository, **not** associated with S1Vave's open-source license, and **not** covered by `GPL-3.0-only` (see [TRADEMARK.md](TRADEMARK.md)).
 
 ---
 
-## 5. Web Assets & Media Kit
-
-All branding assets are ready to be served by the web backend:
-
-| Asset | Location in Repo | Description |
-| :--- | :--- | :--- |
-| **Splash Screen (Retina)** | `assets/splash.png` | 480x480 (downscales to 240x240 LCD), deep charcoal `#181a1b`, 3D cyber orb, `BY ANDREW GG` in electric cyan `#0ebafb`. |
-| **Screen Capture** | `docs/screen.png` | 240x240 hardware screenshot of the PTN 1-01 PERFORM page with cutoff/resonance/scope/LEDs. |
-| **Vector Logos** | `assets/logo.svg`, `docs/sim/logo.svg` | SVG vector logotypes for banners and header badges. |
-| **Transparent PNG Logo** | `assets/logo-transparent.png` | High-res transparent PNG logotype for dark backgrounds. |
-| **Color Tokens** | — | **Charcoal Background**: `#181a1b`<br>**S-1 Accent Green**: `#00b887`<br>**Filter Amber / Orange**: `#ff6b18`<br>**Cyber Electric Cyan**: `#0ebafb`<br>**7-Segment Red**: `#ff2020` |
-
----
-
-## 6. GitHub Release & Automation (When Going Public)
-
-The GitHub Actions workflow is already configured at [`.github/workflows/release.yml`](file:///g:/S-1%20M-Vave%20Firmware/s1vave-main/.github/workflows/release.yml).
-
-### Steps for the Launch Agent:
-1. **Make Repository Public**:
-   - In GitHub: `Settings` $\to$ `Danger Zone` $\to$ `Change repository visibility` $\to$ `Make public`.
-2. **Tag and Trigger Automated Release**:
-   ```bash
-   git tag v1.0
-   git push origin v1.0
-   ```
-3. GitHub Actions will automatically:
-   - Check out the repository.
-   - Run the JieLi toolchain in a Docker container.
-   - Compile `s1vave-1.0.fwsc`.
-   - Publish a GitHub Release with the binary attached and checksums generated.
-4. **Direct Download Link for Website**:
-   Once released, the static download URL for the firmware binary on the user's site can point directly to:
-   `https://github.com/AndrewGG88/S1Vave/releases/latest/download/s1vave-1.0.fwsc`
-
----
-
-## 7. Legal & Trademark Compliance Checklist
-- Keep the nominative fair use disclaimer intact on all web pages:
-  > *"Roland, AIRA, AIRA Compact, S-1, and SH-101 are trademarks of Roland Corporation. S1Vave is an independent community open-source project and is not affiliated with, sponsored by, or endorsed by Roland Corporation."*
-- Keep the GPL-3.0 attribution lines in `LICENSING.md` crediting Andrew GG alongside upstream contributors (zvenson, Leo Kuroshita, isod89).
+## 5. Legal & Trademark Compliance Checklist
+- Keep the nominative fair-use disclaimer intact on all release pages and web pages.
+- Keep GPL-3.0 attribution in [LICENSING.md](LICENSING.md) crediting Andrew GG alongside upstream contributors (zvenson, Leo Kuroshita, isod89, M. Geisler, bk40-home).
+- Keep the `m-bootloader 3.1` MIT attribution note wherever the optional FM-1 bootloader checkbox is exposed.

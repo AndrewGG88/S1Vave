@@ -45,9 +45,11 @@ LOADER_LOAD = 0x01C0A800
 LOADER_NAME = b"usb_hid_ota.bin"    # the file name the SPL looks for
 DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "debian:bookworm-slim")
 CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-function"]
+FPU_FLAGS = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off", "-Werror=double-promotion"]
 APP_CFLAGS = [os.environ.get("OBV_OPT", "-Os"), *CFLAGS[1:]]   # -Os as Dinghy: with -O2 (unity build, usb.c inside) the
                                     # FM-1's USB-MIDI IN babbled on the device (2026-10-13); OBV_OPT=-O2 to try again
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
+DSP_MARK = "==== .dsp_text"
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
 SDK_SHA256 = {
@@ -60,6 +62,10 @@ PRODUCT = "FM-1_950"  # S1Vave                # S1Vave: 95N (OUR_LOADER in the i
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
 BOARD_PREFIX = {"fm1": "FM-1_95", "smk37": "SMK-37 Pro_95"}   # identity: prefix + the minor version (0: a dev build)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}       # the FM-1 build gets no new flag (byte-identical)
+# Bluetooth MIDI: fm1-kit's standalone fk_ble stack (no JieLi library). --no-ble leaves it out
+BLE = True
+KIT_BLE = SRC / "third_party" / "fm1-kit" / "firmware" / "fk_ble"
+BLE_INC = [f"-I{KIT_BLE}", f"-I{KIT_BLE / 'chip'}", f"-I{KIT_BLE / 'stack'}"]
 # smk37: the keyboard's model name (MODEL env or --model); one hardware, three names. pro adds no flag
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}
 SMK_DATA_FAMILY = "OBERVAV"         # the SMK store's owner tag (platform.c smk_owner_check): 1..7 of A-Z 0-9
@@ -166,17 +172,22 @@ def build_loader():
 # ---- app
 
 def build_app():
-    flags = [*APP_CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "0.0"}"']
+    flags = [*APP_CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "3.0"}"']
+    flags += BLE_INC if BLE else ["-DFK_BLE=0"]
     if BOARD == "smk37":
         fam = os.environ.get("OBV_DATA_FAMILY", SMK_DATA_FAMILY)
         if not re.fullmatch(r"[A-Z0-9]{1,7}", fam):
             raise SystemExit("OBV_DATA_FAMILY: 1..7 of A-Z 0-9")
         flags.append(f'-DOBV_DATA_FAMILY="{fam}"')
     flags += os.environ.get("OBV_DEFS", "").split()   # (a test build: OBV_DEFS=-DFELUCCA_UAC=0 ./build.sh)
+    dsp_flags = ["-O2", *CFLAGS[1:], *FPU_FLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen",
+                 f'-DFELUCCA_ID="{PRODUCT}"', f'-DAPP_VER="{VERSION or "3.0"}"']
+    dsp_flags += os.environ.get("OBV_DEFS", "").split()
     cmds = [("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
             ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
             ("cc", "-c", FW / "hal" / "fm1_isr.S", "-o", OUT / "fm1_isr.o"),
-            ("cc", *flags, "-c", FW / "src" / "s1vave.c", "-o", OUT / "s1vave.o")]
+            ("cc", *flags, "-c", FW / "src" / "s1vave.c", "-o", OUT / "s1vave.o"),
+            ("cc", *dsp_flags, "-c", FW / "src" / "s2_dsp.c", "-o", OUT / "s2_dsp.o")]
     tc_all(*cmds)
     elf = OUT / "s1vave.elf"
     ld = FW / "app.ld"
@@ -187,22 +198,25 @@ def build_app():
         ld = OUT / "app.ld"
         ld.write_text(txt.replace("LENGTH = 0x8DFBC", f"LENGTH = {APP_SLOT:#X}".replace("0X", "0x")))
     tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", ld, OUT / "crt0.o", OUT / "fm1_vec.o",
-       OUT / "fm1_isr.o", OUT / "s1vave.o", "-o", elf)
-    for sect in ("text.bin", "data.bin", "ramtext.bin"):
+       OUT / "fm1_isr.o", OUT / "s1vave.o", OUT / "s2_dsp.o", "-o", elf)
+    for sect in ("text.bin", "data.bin", "ramtext.bin", "dspram.bin", "dsptext.bin"):
         (OUT / sect).unlink(missing_ok=True)
-    *_, syms, dis, rt = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
-                               ("common/bin/objcopy", "-O", "binary", "-j", ".data", elf, OUT / "data.bin"),
-                               ("common/bin/objcopy", "-O", "binary", "-j", ".ram_text", elf, OUT / "ramtext.bin"),
-                               ("common/bin/objdump", "-t", elf),
-                               ("common/bin/objdump", "-d", elf),
-                               ("common/bin/objdump", "-d", "-j", ".ram_text", elf))
+    *_, syms, dis, rt, dt = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
+                                   ("common/bin/objcopy", "-O", "binary", "-j", ".data", elf, OUT / "data.bin"),
+                                   ("common/bin/objcopy", "-O", "binary", "-j", ".ram_text", elf, OUT / "ramtext.bin"),
+                                   ("common/bin/objcopy", "-O", "binary", "-j", ".dsp_ram", elf, OUT / "dspram.bin"),
+                                   ("common/bin/objcopy", "-O", "binary", "-j", ".dsp_text", elf, OUT / "dsptext.bin"),
+                                   ("common/bin/objdump", "-t", elf),
+                                   ("common/bin/objdump", "-d", elf),
+                                   ("common/bin/objdump", "-d", "-j", ".ram_text", elf),
+                                   ("common/bin/objdump", "-d", "-j", ".dsp_text", elf))
     (OUT / "s1vave.dis").write_text(dis)
 
     def symv(name):
         return int(re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M).group(1), 16)
     img = bytearray((OUT / "text.bin").read_bytes())
-    # .ram_text and .data follow .text at their load addresses; crt0 copies them by words
-    for sect, lname in (("ramtext.bin", "_rt_load"), ("data.bin", "_data_load")):
+    # .ram_text, .dsp_ram, .dsp_text and .data follow .text at their load addresses; fm1_cstart copies them by words
+    for sect, lname in (("ramtext.bin", "_rt_load"), ("dspram.bin", "_dsp_load"), ("dsptext.bin", "_dspt_load"), ("data.bin", "_data_load")):
         load = symv(lname)
         if load % 4:
             raise SystemExit(f"{lname} {load:#x} is not word aligned")
@@ -214,10 +228,11 @@ def build_app():
             img += blob
     img += b"\xff" * (-len(img) % 4)
     (OUT / "s1vave.bin").write_bytes(img)
-    return bytes(img), syms, dis, rt
+    return bytes(img), syms, dis, rt + "\n" + DSP_MARK + "\n" + dt
 
 
 def check(img, syms, dis, rt):
+    rt, _, dt = rt.partition(DSP_MARK)
     errors, notes = [], []
     m = re.search(r"^([0-9a-f]+) .*\s_start$", syms, re.M)
     if not m or int(m.group(1), 16) != APP_XIP:
@@ -229,6 +244,11 @@ def check(img, syms, dis, rt):
         errors.append(f".ram_text contains calls: {rt_calls[:3]}")
     else:
         notes.append(f".ram_text: {len([ln for ln in rt.splitlines() if LINE.match(ln)])} insns, no calls")
+    dt_calls = [ln for ln in dt.splitlines() if re.search(r"\bcall -?\d+ <", ln) and not re.search(r": 1c[0-9a-f]{5} >", ln)]
+    if dt_calls:
+        errors.append(f".dsp_text calls out of RAM: {dt_calls[:3]}")
+    else:
+        notes.append(f".dsp_text (CPU1's loop): {len([ln for ln in dt.splitlines() if LINE.match(ln)])} insns, no call out of RAM")
     for ln in dis.splitlines():     # nothing may call or load an address in the chip ROM
         mm = LINE.match(ln)
         if not mm:
@@ -243,7 +263,7 @@ def check(img, syms, dis, rt):
     def sym(name):
         mm = re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M)
         return int(mm.group(1), 16) if mm else 0
-    ram = sym("_bss_end") - 0x01C08000
+    ram = max(sym("_bss_end"), sym("_cpu1_stacks_hi")) - 0x01C08000
     pool = sym("_pool_end") - 0x01C20000
     notes.append(f"image {len(img)} B of {APP_SLOT}; RAM .data+.bss {ram} B of 98304; pool {pool} B of 344064")
     if ram > 96 * 1024:
@@ -296,13 +316,14 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION, BOARD, APP_SLOT
+    global PRODUCT, VERSION, BOARD, APP_SLOT, BLE
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_95Y, version string X.Y")
     ap.add_argument("--board", choices=sorted(BOARD_PREFIX), default=None,
                     help="target board: fm1 (default) or smk37 (default: $BOARD, else fm1)")
     ap.add_argument("--model", choices=sorted(MODELS), default=None,
                     help="smk37: the model name, pro (default), elite or mke (default: $MODEL, else pro)")
+    ap.add_argument("--no-ble", action="store_true", help="without Bluetooth MIDI (FK_BLE=0)")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     a = ap.parse_args()
     BOARD = (a.board or os.environ.get("BOARD") or "fm1").lower().replace("-", "")
@@ -313,6 +334,7 @@ def main():
         raise SystemExit(f"MODEL={model}: pro, elite or mke, with BOARD=smk37")
     fm1pkg_make.set_board(BOARD)
     APP_SLOT = fm1pkg_make.APP_SLOT
+    BLE = (not a.no_ble) and (BOARD == "fm1")
     suffix = "" if BOARD == "fm1" else "-" + BOARD
     PRODUCT = BOARD_PREFIX[BOARD] + "0"
     if model != "pro":              # another model name: identity, loader and update record (fm1_cc.h SMK_MODEL)
@@ -321,12 +343,12 @@ def main():
         PRODUCT = BOARD_PREFIX[BOARD] + "0"
         suffix += "-" + model
     name = f"s1vave{suffix}.fwsc"
-    if a.release:                   # the identity has room for one minor digit (FM-1_95Y)
-        m = re.fullmatch(r"(\d+)\.(\d+)(\.\d+)?(-[A-Za-z0-9]+)?", a.release)
+    if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)
+        m = re.fullmatch(r"(\d)\.(\d)(\.\d)?(-[A-Za-z0-9]+)?", a.release)
         if not m:
-            raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z or X.Y-suffix")
-        PRODUCT = BOARD_PREFIX[BOARD] + m[2][-1]
-        VERSION = a.release
+            raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z or X.Y-suffix, one digit each")
+        PRODUCT = BOARD_PREFIX[BOARD] + m[2]
+        VERSION = m[1] + "." + m[2] + (m[3] or "")
         name = f"s1vave-{a.release}{suffix}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK

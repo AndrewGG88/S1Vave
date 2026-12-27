@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Copyright (C) 2026 Andrew GG — Roland S-1 parity engine */
+/* Copyright (C) 2026 Andrew GG â€” Roland S-1 parity engine */
 /* S1Vave: one 8-voice analog-style polysynth for the M-VAVE FM-1, in the spirit of the classic American
  * poly synths of 1979-84. Built on Dinghy's platform (platform.c: boot, USB, updates, audio ISR, settings).
  *
@@ -20,38 +20,161 @@ static void app_sysex(unsigned int cmd, const unsigned char *body, unsigned int 
 #include "obv_dsp.h"
 #include "obv_params.h"
 #include "obv_patches.h"
+#ifdef OBV_HOST
+#define RING_PUBLISH() ((void)0)
 #include "obv_fx.h"
 #include "obv_engine.h"
 #include "obv_seq.h"
+static inline void s2_set_cut_reso(uint32_t part, int32_t cut_sm, int32_t reso_sm) { pt[part & 1u].cut_sm = cut_sm; pt[part & 1u].reso_sm = reso_sm; }
+static inline void s2_arp_q_flush(void) { arp_qr = arp_qw; }
+static inline void s2_app_audio(int32_t *out, uint32_t n) { engine_audio(out, n); }
+static inline int s2_core1_start(uint32_t p, uint32_t e) { (void)p; (void)e; return 0; }
+static inline int s2_core1_online(void) { return 0; }
+#else
+#include "s2_dsp_extern.h"
+#endif
+
+#if !FK_BLE
+enum { FK_BLE_OFF, FK_BLE_ADV, FK_BLE_LINKED };
+static void fk_ble_enable(int on) { (void)on; }
+static int fk_ble_state(void) { return FK_BLE_OFF; }
+#endif
 
 static void app_audio(int32_t *out, uint32_t n)
 {
-#ifndef OBV_HOST
-    uint32_t t0 = fm1_ticks();
-#endif
-    engine_audio(out, n);
-#ifndef OBV_HOST
-    ui_render_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
-#endif
+    s2_app_audio(out, n);
 }
 
 /* ---- what survives a power-off: the user programs and the globals, one settings sector */
-#define SET_VERSION 4u                          /* 4: S1Vave (Roland S-1 clone), 99 slots */
+#define SET_VERSION 5u                          /* 5: S2Vave (Dual OSC + HQ mode) */
 static struct {
     uint8_t version, prog, tempo, midi_ch;      /* midi_ch 0 = omni, else 1..16 */
     int8_t tune, oct;
     uint8_t pat, click;                         /* pat: the sequencer pattern (its own sectors); click: CLICK_* */
+    uint8_t hq;                                 /* 0 = ECO, 1 = HQ */
+    uint8_t poly_lim;                           /* 4..8 voice poly limit (0 = 8) */
+    uint8_t bt;                                 /* 0 = Bluetooth MIDI off, 1 = on */
+    uint8_t ble_bond_ok;                        /* 1 = stored LE legacy bond valid */
+    uint8_t ble_rand[8];
+    uint16_t ble_ediv;
+    uint8_t ble_ltk[16];
 } set;
 static uint32_t set_dirty, set_t;
-/* the user's programs: PS_N to a flash sector (psect_load / psect_save), all of them in RAM */
-#define PS_N 50u
-#define PS_TAG 0x51565353u                      /* "SSVQ" (65-param sector) */
-#define PS_TAG_V1 0x50565353u                   /* "SSVP": v1.1/1.11, 59 params, name at 59 */
-typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; patch_t p[PS_N]; } psect_t;
-_Static_assert(sizeof(psect_t) <= SETTINGS_MAX, "a program sector outgrew its flash sector");
-_Static_assert(NPSECT * PS_N >= NPROG, "too few program sectors");
-static psect_t psect[NPSECT];
-static uint32_t ps_dirty;                       /* bit i: program sector i to save */
+/* unified 16-preset bank sectors (flash-on-demand: 1 bank = 16 x (patch + draw/chop) = 2184 B in 1 x 4 KiB sector) */
+#define BANK_N 16u
+#define BSECT_TAG 0x42565331u                   /* "1VSB": 16 unified (patch + draw/chop) presets per 4 KiB sector */
+#define PS_N 33u                                /* legacy 99-slot layout (read-only migration) */
+#define PS_TAG 0x50565357u                      /* "SSVW" (78-param sector, 33 programs each) */
+#define PS_TAG_V2 0x50565355u                   /* "SSVU": 72-param, 50 programs/sector */
+#define PS_N_V2 50u
+#define WSECT_TAG 0x57535631u                   /* "1VSW": legacy 99-slot draw_table[16] + chop_mask[4] */
+#define NPROG_OLD 99u
+
+typedef struct { int16_t draw[16]; uint16_t chop[4]; } pwave_t;
+typedef struct {
+    uint32_t tag;
+    uint16_t p_used;                            /* bit i: slot b*16+i has a saved patch */
+    uint16_t w_used;                            /* bit i: slot b*16+i has a saved draw/chop */
+    patch_t  p[BANK_N];
+    pwave_t  w[BANK_N];
+} bsect_t;
+_Static_assert(sizeof(bsect_t) <= SETTINGS_MAX, "a bank sector outgrew its flash sector");
+_Static_assert(NBANK * BANK_N >= NPROG, "too few bank sectors");
+
+static bsect_t bcache;
+static uint8_t bcache_idx = 0xFFu;
+static uint8_t bcache_dirty;
+
+/* pre-staged patch for ISR-safe patch_apply() (load_program stages on main loop; ISR never touches flash) */
+static patch_t  pending_patch;
+static int16_t  pending_draw[16];
+static uint16_t pending_chop[4];
+static uint32_t pending_prog = 0xFFFFFFFFu;
+static uint8_t  pending_staged;
+
+static int bcache_ensure(uint32_t bank)
+{
+    if (bank >= NBANK) return -1;
+    if (bcache_idx == bank) return 0;
+    if (bcache_dirty && bcache_idx < NBANK) {
+        bsect_save(bcache_idx, &bcache, sizeof bcache);
+        bcache_dirty = 0;
+    }
+    if (bsect_load(bank, &bcache, sizeof bcache) || bcache.tag != BSECT_TAG) {
+        memset(&bcache, 0, sizeof bcache);
+        bcache.tag = BSECT_TAG;
+    }
+    bcache_idx = (uint8_t)bank;
+    return 0;
+}
+
+/* one-shot power-loss-safe migration from legacy psect[0..2] + wsect (99 slots) -> bsect[0..7] (128 slots).
+ * Writes bank 0 last so an interrupted migration cleanly resumes on the next boot. */
+static void bsect_migrate(void)
+{
+    typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; patch_t p[PS_N]; } old_v3_t;
+    typedef struct { uint32_t tag; uint8_t used[PS_N_V2], pad[2]; uint8_t p[PS_N_V2][80]; } old_v2_t;
+    typedef struct { uint32_t tag; uint8_t used[NPROG_OLD], pad; pwave_t w[NPROG_OLD]; } old_w_t;
+    static union { old_v3_t v3; old_v2_t v2; old_w_t w; } mig;
+    int32_t b;
+    uint32_t i, s, k, n;
+
+    if (!bsect_load(0u, &bcache, sizeof bcache) && bcache.tag == BSECT_TAG) {
+        bcache_idx = 0u;
+        return;
+    }
+    for (b = (int32_t)NBANK - 1; b >= 0; b--) {
+        memset(&bcache, 0, sizeof bcache);
+        bcache.tag = BSECT_TAG;
+        /* 1. Migrate legacy patches into bank b */
+        for (s = 0; s < NPSECT; s++) {
+            if (psect_load(s, &mig.v3, sizeof mig.v3)) continue;
+            if (mig.v3.tag == PS_TAG) {
+                for (i = 0; i < PS_N; i++) {
+                    if (!mig.v3.used[i]) continue;
+                    n = s * PS_N + i;
+                    if (n >= NPROG_OLD || n / BANK_N != (uint32_t)b) continue;
+                    bcache.p[n % BANK_N] = mig.v3.p[i];
+                    bcache.p_used |= (uint16_t)(1u << (n % BANK_N));
+                }
+            } else if (s < 2u && !psect_load(s, &mig.v2, sizeof mig.v2) && mig.v2.tag == PS_TAG_V2) {
+                for (i = 0; i < PS_N_V2; i++) {
+                    patch_t np;
+                    uint8_t *o = mig.v2.p[i];
+                    if (!mig.v2.used[i]) continue;
+                    n = s * PS_N_V2 + i;
+                    if (n >= NPROG_OLD || n / BANK_N != (uint32_t)b) continue;
+                    patch_defaults(&np);
+                    for (k = 0; k < 66u; k++) np.v[k] = o[k];
+                    np.v[P_SPREAD] = o[66];
+                    np.v[P_DETUNE] = o[67];
+                    np.v[P_PHASER_MIX] = o[68];
+                    np.v[P_FX_MODE] = o[69];
+                    np.v[P_FX_AMT] = o[70];
+                    np.v[P_FX_MIX] = 50;
+                    if (o[69]) np.v[P_FX_AMT] = o[71];
+                    for (k = 0; k < PATCH_NAME; k++) np.v[NPARAM + k] = (k < 8u) ? o[72 + k] : (uint8_t)' ';
+                    bcache.p[n % BANK_N] = np;
+                    bcache.p_used |= (uint16_t)(1u << (n % BANK_N));
+                }
+            }
+        }
+        /* 2. Migrate legacy draw/chop waves into bank b (reuses same static mig buffer) */
+        if (!wsect_load(&mig.w, sizeof mig.w) && mig.w.tag == WSECT_TAG) {
+            for (i = 0; i < BANK_N; i++) {
+                n = (uint32_t)b * BANK_N + i;
+                if (n >= NPROG_OLD) break;
+                if (mig.w.used[n]) {
+                    bcache.w[i] = mig.w.w[n];
+                    bcache.w_used |= (uint16_t)(1u << i);
+                }
+            }
+        }
+        bsect_save((uint32_t)b, &bcache, sizeof bcache);
+    }
+    bcache_idx = 0u;
+    bcache_dirty = 0u;
+}
 
 static uint32_t prog, edited, page = PG_PERFORM, hold, save_armed, save_t, save_to;   /* save_to: SAVE's slot (PRESETS) */   /* hold: bit p = sound p's HOLD */
 static uint32_t edited_b, b_loaded;             /* track B's own sound: edited; the B_PROG whose sound is in live_b */
@@ -140,12 +263,18 @@ static uint32_t level_of(uint32_t vel) { return vel <= 50u ? 0u : vel <= 85u ? 1
 static uint32_t seq_pages(uint32_t t) { return pat.trk[t].len ? (pat.trk[t].len + 15u) / 16u : 1u; }
 static uint8_t cc_map[128];                     /* MIDI CC -> parameter + 1, 0 = none */
 
-static void prog_get(uint32_t n, patch_t *p)    /* program n: the user's, else the factory's (65-99: INIT) */
+static void prog_get(uint32_t n, patch_t *p)    /* program n: the user's, else the factory's (96-128: INIT) */
 {
+    uint32_t i;
     n %= NPROG;
-    if (psect[n / PS_N].used[n % PS_N]) {
-        *p = psect[n / PS_N].p[n % PS_N];
+    bcache_ensure(n / BANK_N);
+    i = n % BANK_N;
+    if ((bcache.p_used >> i) & 1u) {
+        patch_t ref;
+        *p = bcache.p[i];
         if (p->v[P_TRANSPOSE] == 60) p->v[P_TRANSPOSE] = 64;
+        patch_from_factory(&ref, n < NFACT ? &FACTORY[n] : &FACT_INIT);
+        patch_fix_stale_name(p, n, &ref, n < NFACT);
     } else {
         patch_from_factory(p, n < NFACT ? &FACTORY[n] : &FACT_INIT);
     }
@@ -153,44 +282,157 @@ static void prog_get(uint32_t n, patch_t *p)    /* program n: the user's, else t
 
 static void prog_put(uint32_t n, const patch_t *p)   /* program n is the user's now; saved when quiet */
 {
+    uint32_t i;
     n %= NPROG;
-    psect[n / PS_N].p[n % PS_N] = *p;
-    psect[n / PS_N].used[n % PS_N] = 1;
-    ps_dirty |= 1u << (n / PS_N);
+    bcache_ensure(n / BANK_N);
+    i = n % BANK_N;
+    bcache.p[i] = *p;
+    bcache.p_used |= (uint16_t)(1u << i);
+    bcache_dirty = 1;
     set_t = fm1_ms;
 }
 
-static void apply_program(uint32_t n)
+static void prog_clear(uint32_t n)
 {
-    patch_t p;
+    uint32_t i;
     n %= NPROG;
-    prog_get(n, &p);
-    live = p;
+    bcache_ensure(n / BANK_N);
+    i = n % BANK_N;
+    if ((bcache.p_used >> i) & 1u) {
+        bcache.p_used &= (uint16_t)~(1u << i);
+        bcache_dirty = 1;
+        set_t = fm1_ms;
+    }
+}
+
+static void prog_wave_get(uint32_t n, int16_t draw[16], uint16_t chop[4])
+{
+    uint32_t i, s;
+    n %= NPROG;
+    bcache_ensure(n / BANK_N);
+    s = n % BANK_N;
+    if ((bcache.w_used >> s) & 1u) {
+        for (i = 0; i < 16u; i++) draw[i] = bcache.w[s].draw[i];
+        for (i = 0; i < 4u; i++) chop[i] = bcache.w[s].chop[i];
+    } else if (n < NFACT) {
+        for (i = 0; i < 16u; i++) draw[i] = FACT_WAVE[n].draw[i];
+        for (i = 0; i < 4u; i++) chop[i] = FACT_WAVE[n].chop[i];
+    } else {
+        for (i = 0; i < 16u; i++) draw[i] = FACT_WAVE[1].draw[i];
+        for (i = 0; i < 4u; i++) chop[i] = 0xFFFFu;
+    }
+}
+
+static void prog_wave_put(uint32_t n, const int16_t draw[16], const uint16_t chop[4])
+{
+    uint32_t i, s;
+    n %= NPROG;
+    bcache_ensure(n / BANK_N);
+    s = n % BANK_N;
+    bcache.w_used |= (uint16_t)(1u << s);
+    for (i = 0; i < 16u; i++) bcache.w[s].draw[i] = draw[i];
+    for (i = 0; i < 4u; i++) bcache.w[s].chop[i] = chop[i];
+    bcache_dirty = 1;
+    set_t = fm1_ms;
+}
+
+static void prog_wave_clear(uint32_t n)
+{
+    uint32_t s;
+    n %= NPROG;
+    bcache_ensure(n / BANK_N);
+    s = n % BANK_N;
+    if ((bcache.w_used >> s) & 1u) {
+        bcache.w_used &= (uint16_t)~(1u << s);
+        bcache_dirty = 1;
+        set_t = fm1_ms;
+    }
+}
+
+static int wave_is_default(uint32_t n, const int16_t draw[16], const uint16_t chop[4])
+{
+    uint32_t i;
+    n %= NPROG;
+    const int16_t *dd = (n < NFACT) ? FACT_WAVE[n].draw : FACT_WAVE[1].draw;
+    for (i = 0; i < 16u; i++)
+        if (draw[i] != dd[i]) return 0;
+    for (i = 0; i < 4u; i++) {
+        uint16_t dc = (n < NFACT) ? FACT_WAVE[n].chop[i] : 0xFFFFu;
+        if (chop[i] != dc) return 0;
+    }
+    return 1;
+}
+
+static uint8_t save_waited;                         /* a save is pending until the engine is quiet */
+static char save_msg[20];
+
+static int save_flush(void)                         /* write what is pending; only when the engine is quiet */
+{
+    int rc = 0;
+    if (bcache_dirty && bcache_idx < NBANK) {
+        if (bsect_save(bcache_idx, &bcache, sizeof bcache)) rc = -1;
+        else bcache_dirty = 0;
+    }
+    if (set_dirty) {
+        if (settings_save(&set, sizeof set)) rc = -1;
+        else set_dirty = 0;
+    }
+    return rc;
+}
+
+static void say_flash_id(void)                      /* the flash cannot be written: show which part it is */
+{
+    static const char hex[] = "0123456789ABCDEF";
+    const char *p = "NO FLASH ";
+    uint32_t i;
+    for (i = 0; i < 9u; i++) save_msg[i] = p[i];
+    for (i = 0; i < 6u; i++) save_msg[9u + i] = hex[(flash_id >> (20u - 4u * i)) & 0xFu];
+    save_msg[15] = 0;
+    say(save_msg);
+}
+
+void patch_apply(uint32_t n)              /* put program n into the live patch (ISR-safe via pre-staged buffer) */
+{
+    n %= NPROG;
+    if (pending_staged && pending_prog == n) {
+        live = pending_patch;
+        memcpy(live_draw[0], pending_draw, sizeof live_draw[0]);
+        memcpy(live_chop[0], pending_chop, sizeof live_chop[0]);
+        pending_staged = 0;
+    } else {
+        patch_t p;
+        prog_get(n, &p);
+        live = p;
+        prog_wave_get(n, live_draw[0], live_chop[0]);
+    }
     prog = n;
     edited = 0;
     if (n < NFACT) {
-        uint32_t i;
-        for (i = 0; i < 16u; i++) pat.draw_table[i] = FACT_WAVE[n].draw[i];
-        for (i = 0; i < 4u; i++) pat.chop_mask[i] = FACT_WAVE[n].chop[i];
         uint32_t t = FACT_TEMPO[n];
         if (t >= 40u && t <= 240u) { set.tempo = (uint8_t)t; ctl_tempo = t; }
     }
+    s2_set_cut_reso(0, (int32_t)CUTOFF_TAPER_WARM[live.v[P_CUTOFF] & 127u], live.v[P_RESO] << 8);
+    patch_swapped = 1;
 }
 
 static void load_program(uint32_t n)
 {
     n %= NPROG;
-    prog = n;
-    if (engine_quiet()) {
-        apply_program(n);
+    prog_get(n, &pending_patch);                 /* stage from flash on main loop (never inside ISR) */
+    prog_wave_get(n, pending_draw, pending_chop);
+    pending_prog = n;
+    pending_staged = 1;
+    if (engine_quiet()) {                        /* nothing sounding: switch now */
+        patch_apply(n);
         patch_fade_q15 = 32768;
         patch_fade_step = 0;
         patch_pending_valid = 0;
         return;
     }
+    prog = n;                                    /* a held note: fade out, swap, fade in */
     patch_pending = n;
     patch_pending_valid = 1;
-    patch_fade_step = -2048;
+    patch_fade_step = -2048;                     /* 32768 / 2048 = 16 blocks (5.3 ms) */
 }
 
 /* two sounds: track B plays sound A, or its own program (the pattern keeps which). With track B chosen (ALGORITHM)
@@ -205,20 +447,35 @@ static uint32_t ed_edited(void) { return ed_b() ? edited_b : edited; }
 static void b_load(void)                        /* live_b as the pattern says (a program change, a pattern, an undo) */
 {
     patch_t p;
+    uint32_t i;
     if (pat.trk[1].B_PROG > NPROG) pat.trk[1].B_PROG = 0;
     b_loaded = pat.trk[1].B_PROG;
     edited_b = 0;
-    if (!b_loaded) { hold &= ~2u; ctl_hold = hold; return; }   /* (no own sound: no own HOLD) */
+    if (!b_loaded) {
+        hold &= ~2u; ctl_hold = hold;
+        for (i = 0; i < 4u; i++) live_chop[1][i] = 0xFFFFu;
+        return;
+    }   /* (no own sound: no own HOLD) */
     prog_get(b_loaded - 1u, &p);
     live_b = p;
+    prog_wave_get(b_loaded - 1u, live_draw[1], live_chop[1]);
 }
 
 static void b_set(uint32_t n1)                  /* track B: program n1 - 1, or 0 = sound A */
 {
+    uint32_t i;
     if (n1 > NPROG) n1 = 0;
     if (n1 == pat.trk[1].B_PROG) return;
-    if (n1) { patch_t p; prog_get(n1 - 1u, &p); live_b = p; }   /* (the sound first, then the pattern names it) */
-    else { hold &= ~2u; ctl_hold = hold; }
+    if (n1) {
+        patch_t p;
+        prog_get(n1 - 1u, &p);
+        live_b = p;
+        prog_wave_get(n1 - 1u, live_draw[1], live_chop[1]);
+    }   /* (the sound first, then the pattern names it) */
+    else {
+        hold &= ~2u; ctl_hold = hold;
+        for (i = 0; i < 4u; i++) live_chop[1][i] = 0xFFFFu;
+    }
     pat.trk[1].B_PROG = (uint8_t)n1;
     b_loaded = n1;
     edited_b = 0;
@@ -373,9 +630,21 @@ static uint16_t dump_cursor = 0xFFFFu;
 
 static void set_param_in(patch_t *d, uint32_t p, int32_t v)
 {
+    if (d == &live && patch_pending_valid) { patch_pending_valid = 0; patch_apply(patch_pending); }
     v = clampi(v, 0, PDEF[p].max);
     if (d->v[p] == v) return;
     d->v[p] = (uint8_t)v;
+    /* PHR TYPE loads its voicing into the shape knobs; touching a shape knob drops to CUST */
+    if (p == P_PHASER_TYPE) {
+        if ((uint32_t)v - 1u < 7u) {
+            d->v[P_PHASER_STAGE]  = PHR_PRESET[v][0];
+            d->v[P_PHASER_FB]     = PHR_PRESET[v][1];
+            d->v[P_PHASER_SPREAD] = PHR_PRESET[v][2];
+            d->v[P_PHASER_FREQ]   = PHR_PRESET[v][3];
+        }
+    } else if (p == P_PHASER_FB || p == P_PHASER_FREQ || p == P_PHASER_SPREAD || p == P_PHASER_STAGE) {
+        if (d->v[P_PHASER_TYPE]) d->v[P_PHASER_TYPE] = 0;
+    }
     if (d == &live_b) edited_b = 1; else edited = 1;
     if (!midi_in_active && d == &live) {
         uint8_t cc = param_to_cc(p);
@@ -419,7 +688,20 @@ static void randomize(void)
     d->v[P_CHO_MODE] = (uint8_t)rn(0, 4);
     d->v[P_DLY_LVL] = (uint8_t)(rn(0, 2) ? rn(20, 60) : 0);
     d->v[P_REV_LVL] = (uint8_t)(rn(0, 2) ? rn(20, 60) : 0);
+    {
+        uint32_t rp = (d == &live_b) ? 1u : 0u;
+        for (i = 0; i < 16u; i++) live_draw[rp][i] = FACT_WAVE[1].draw[i];
+        for (i = 0; i < 4u; i++) live_chop[rp][i] = 0xFFFFu;
+    }
     if (d == &live_b) edited_b = 1; else edited = 1;
+}
+static void mutate(void)
+{
+    patch_t *d = ed_b() ? &live_b : &live;
+    if (!rnd) rnd = fm1_ms ^ 0xA5A55A5Au;
+    mutate_patch_params(d, &rnd);
+    if (d == &live_b) edited_b = 1; else edited = 1;
+    say("MUTATED");
 }
 
 /* ---- the screen (obv_ui.h draws; this decides what and when) */
@@ -468,16 +750,37 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
     case K_RISERM: scat(s, RISER_NAME[v % 4u]); break;
     case K_CHOM: scat(s, CHORUS_NAME[v % 5u]); break;
     case K_REVM: scat(s, REVERB_NAME[v % 7u]); break;
+    case K_DLYM: scat(s, DLYM_NAME[v % 4u]); break;
     case K_PMODE: scat(s, POLY_NAME[v % NPOLY_MODE]); break;
     case K_PORTAM: scat(s, PORTA_NAME[v % 3u]); break;
     case K_FXMODE: scat(s, FXMODE_NAME[v % 2u]); break;
+    case K_PHRTYPE: scat(s, PHRTYPE_NAME[v % 8u]); break;
+    case K_MOD2TGT: scat(s, MOD2TGT_NAME[v % 17u]); break;
+    case K_MOD2POL: scat(s, MOD2POL_NAME[v & 1u]); break;
+    case K_OSC2WAVE: {
+        static const char *const O2_NAME[5] = {"SAW", "SQR", "TRI", "SINE", "MORPH"};
+        scat(s, O2_NAME[v % 5u]);
+    } break;
+    case K_SEMI2:
+        if (v < 24u) { scat(s, "-"); fmt_u(t, 24u - v); }
+        else { scat(s, v > 24u ? "+" : ""); fmt_u(t, v - 24u); }
+        scat(s, t); scat(s, "st");
+        break;
+    case K_CENT:
+        if (v < 64u) { scat(s, "-"); fmt_u(t, (64u - v) * 50u / 64u); }
+        else { scat(s, v > 64u ? "+" : ""); fmt_u(t, (v - 64u) * 50u / 64u); }
+        scat(s, t); scat(s, "c");
+        break;
     case K_SEMI: { uint32_t cen = PDEF[p].def; if (v < cen) { scat(s, "-"); fmt_u(t, cen - v); } else { scat(s, v > cen ? "+" : ""); fmt_u(t, v - cen); } scat(s, t); break; }
     case K_MS:
         if (p == P_PORTA_TIME) { if (!v) scat(s, "OFF"); else { fmt_u(s, GLIDE_MS[v & 127u]); scat(s, "ms"); } }
         else if (p == P_ATTACK) fmt_ms(s, ATT_MS_X10[v & 127u]);
         else if (p == P_DECAY) fmt_ms(s, DEC_MS_X10[v & 127u]);
         else if (p == P_RELEASE) fmt_ms(s, REL_MS_X10[v & 127u]);
-        else if (p == P_REV_PRE) { fmt_u(s, v); scat(s, "ms"); }
+        else if (p == P_REV_PRE) {
+            if (v > 100u) scat(s, REV_PRE_SYNC_NAME[(v - 101u) & 7u]);
+            else { fmt_u(s, v); scat(s, "ms"); }
+        }
         else fmt_ms(s, TIME_MS_X10[v & 127u]);
         break;
     case K_HZ:
@@ -523,7 +826,7 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
             fmt_u(s, ms); scat(s, "ms");
         }
     } break;
-    case K_FLTCOL: scat(s, FLTCOL_NAME[v % 2u]); break;
+    case K_FLTCOL: scat(s, FLTCOL_NAME[v % 7u]); break;
     default: fmt_u(s, v);
     }
 }
@@ -624,6 +927,7 @@ static void layer_knob(knob_view_t *k, uint32_t i)
     } else if (layer == L_FX) {
         uint32_t p2 = (uint32_t)FXP[i];
         k->present = 1; k->label = PDEF[p2].name; k->v = live.v[p2]; k->max = PDEF[p2].max;   /* (the effects: A's) */
+        k->col = C_CAT_FX;
         param_value(k->value, p2, live.v[p2]);
     }
 }
@@ -631,7 +935,7 @@ static void layer_knob(knob_view_t *k, uint32_t i)
 static uint16_t param_cat_color(int32_t p)
 {
     if (p == P_CUTOFF || p == P_RESO || p == P_KEYTRK || p == P_FLT_BEND ||
-        p == P_FLT_COLOR || p == P_TONE || p == P_WARMTH)
+        p == P_FLT_COLOR || p == P_WARMTH)
         return C_CAT_FLT;
     if (p == P_PWM_SRC || p == P_PWM_DEPTH)
         return C_CAT_PWM;
@@ -640,6 +944,8 @@ static uint16_t param_cat_color(int32_t p)
         p == P_MOD_DEPTH)
         return C_CAT_MOD;
     if ((p >= P_CHO_MODE && p <= P_FX_MIX) && p != P_SPREAD && p != P_DETUNE)
+        return C_CAT_FX;
+    if (p >= P_PHASER_MIX && p <= P_PHASER_TYPE)
         return C_CAT_FX;
     if (p == P_POLY_MODE || p == P_PORTA_MODE || p == P_PORTA_TIME || p == P_PORTA_SW ||
         p == P_TRANSPOSE || p == P_VOLUME || (p >= P_CHORD_SW2 && p <= P_CHORD_KS4) ||
@@ -655,16 +961,15 @@ static void page_cat_info(uint32_t pg, const char **tag, uint16_t *col)
     if (layer == L_SAVE) { *tag = "MEM"; *col = C_CAT_GLO; return; }
     if (layer == L_FX)   { *tag = "FX";  *col = C_CAT_FX;  return; }
     if (seq_shown())     { *tag = "SEQ"; *col = C_CAT_OSC; return; }
-    if (pg == PG_OSC_PWM) { *tag = "PWM"; *col = C_CAT_PWM; return; }
     if (pg == PG_FILTER) { *tag = "FLT"; *col = C_CAT_FLT; return; }
-    if ((pg >= PG_ADSR && pg <= PG_ENV_MOD) || (pg >= PG_LFO && pg <= PG_LFO_MOD)) {
+    if ((pg >= PG_ADSR && pg <= PG_ENV_MOD) || (pg >= PG_LFO && pg <= PG_LFO2)) {
         *tag = "MOD"; *col = C_CAT_MOD; return;
     }
-    if ((pg >= PG_FX_MIX && pg <= PG_REVERB) || pg == PG_ADV1 || pg == PG_ADV2) {
+    if ((pg >= PG_FX_MIX && pg <= PG_REVERB) || (pg >= PG_ADV1 && pg <= PG_ADV3)) {
         *tag = "FX"; *col = C_CAT_FX; return;
     }
     if (pg == PG_ARP || pg == PG_ARP_CFG) { *tag = "ARP"; *col = C_CAT_ARP; return; }
-    if (pg == PG_VOICE || pg == PG_GLOBAL) { *tag = "SYS"; *col = C_CAT_GLO; return; }
+    if (pg >= PG_VOICE && pg <= PG_SYS_BT) { *tag = "SYS"; *col = C_CAT_GLO; return; }
     *tag = (pg == PG_PERFORM) ? "PERF" : "OSC";
     *col = C_CAT_OSC;
 }
@@ -673,13 +978,14 @@ static const char *page_pos_str(uint32_t pg)
 {
     static char buf[8];
     uint32_t idx = 0, cnt = 0;
-    if (pg >= PG_OSC_CORE && pg <= PG_FILTER) { idx = pg - PG_OSC_CORE + 1u; cnt = 6u; }
+    if (pg == PG_PERFORM || pg == PG_FILTER) { idx = pg - PG_PERFORM + 1u; cnt = 2u; }
+    else if (pg >= PG_OSC_CORE && pg <= PG_OSC_CHOP) { idx = pg - PG_OSC_CORE + 1u; cnt = 6u; }
     else if (pg >= PG_ADSR && pg <= PG_ENV_MOD) { idx = pg - PG_ADSR + 1u; cnt = 2u; }
-    else if (pg >= PG_LFO && pg <= PG_LFO_MOD) { idx = pg - PG_LFO + 1u; cnt = 2u; }
+    else if (pg >= PG_LFO && pg <= PG_LFO2) { idx = pg - PG_LFO + 1u; cnt = 3u; }
     else if (pg >= PG_FX_MIX && pg <= PG_REVERB) { idx = pg - PG_FX_MIX + 1u; cnt = 3u; }
-    else if (pg >= PG_VOICE && pg <= PG_GLOBAL) { idx = pg - PG_VOICE + 1u; cnt = 2u; }
+    else if (pg >= PG_VOICE && pg <= PG_SYS_BT) { idx = pg - PG_VOICE + 1u; cnt = 4u; }
     else if (pg >= PG_ARP && pg <= PG_ARP_CFG) { idx = pg - PG_ARP + 1u; cnt = 2u; }
-    else if (pg >= PG_ADV1 && pg <= PG_ADV2) { idx = pg - PG_ADV1 + 1u; cnt = 2u; }
+    else if (pg >= PG_ADV1 && pg <= PG_ADV3) { idx = pg - PG_ADV1 + 1u; cnt = 3u; }
     if (!cnt) return 0;
     buf[0] = (char)('0' + idx);
     buf[1] = '/';
@@ -703,20 +1009,13 @@ static void draw_page(void)
         k[i].col = cat_col;
         k[i].value[0] = 0;
         if (page == PG_GLOBAL && !layer && !SMK_PAD_HELD) {
-            static const char *const GL[4] = {"TEMPO", "CLICK", "MIDI CH", "TUNE"};
-            uint32_t clk = (set.click & 0x07u) % NCLICK;
+            static const char *const GL[4] = {"TEMPO", "CLICK", "MIDI CH", "HQ MODE"};
             k[i].label = GL[i];
             k[i].present = 1;
             if (i == 0) { fmt_u(k[i].value, set.tempo); k[i].v = set.tempo - 40; k[i].max = 200; }
-            else if (i == 1) { scat(k[i].value, CLICK_NAME[clk]); k[i].v = (int32_t)clk; k[i].max = NCLICK - 1; }
+            else if (i == 1) { scat(k[i].value, CLICK_NAME[set.click % NCLICK]); k[i].v = set.click % NCLICK; k[i].max = NCLICK - 1; }
             else if (i == 2) { if (set.midi_ch) fmt_u(k[i].value, set.midi_ch); else scat(k[i].value, "OMNI"); k[i].v = set.midi_ch; k[i].max = 16; }
-            else { scat(k[i].value, set.tune < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(set.tune < 0 ? -set.tune : set.tune)); scat(k[i].value, "c"); k[i].v = set.tune + 50; k[i].max = 100; k[i].bip = 1; }
-        } else if (page == PG_ADV2 && !layer && i == 3) {
-            k[i].label = "REV ECO";
-            k[i].v = ctl_rev_eco & 1u;
-            k[i].max = 1;
-            k[i].present = 1;
-            scat(k[i].value, ctl_rev_eco ? "ECO" : "HQ");
+            else { scat(k[i].value, set.hq ? "HQ" : "ECO"); k[i].v = set.hq ? 1 : 0; k[i].max = 1; }
         } else if (page == PG_OSC_DRAW && !layer) {
             k[i].present = 1;
             if (i == 0) {
@@ -735,7 +1034,7 @@ static void draw_page(void)
                 k[i].max = 15;
                 fmt_u(k[i].value, draw_cur_step + 1u);
             } else {
-                int32_t a = (int32_t)pat.draw_table[draw_cur_step] / 256;
+                int32_t a = (int32_t)live_draw[ed_b()][draw_cur_step] / 256;
                 k[i].label = "AMPL";
                 k[i].v = a + 100;
                 k[i].max = 200;
@@ -762,14 +1061,15 @@ static void draw_page(void)
                 k[i].max = 3;
                 scat(k[i].value, CHOP_TGT[chop_cur_target & 3u]);
             } else {
+                uint16_t cm = live_chop[ed_b()][chop_cur_target];
                 k[i].label = "MASK";
-                k[i].v = (int32_t)(pat.chop_mask[chop_cur_target] & 0x7Fu);
+                k[i].v = (int32_t)(cm & 0x7Fu);
                 k[i].max = 127;
-                if (pat.chop_mask[chop_cur_target] == 0xFFFFu) scat(k[i].value, "ALL ON");
-                else if (pat.chop_mask[chop_cur_target] == 0x0000u) scat(k[i].value, "OFF");
-                else if (pat.chop_mask[chop_cur_target] == 0xAAAAu) scat(k[i].value, "EVEN");
-                else if (pat.chop_mask[chop_cur_target] == 0x5555u) scat(k[i].value, "ODD");
-                else { fmt_u(k[i].value, (uint32_t)pat.chop_mask[chop_cur_target] & 0xFFu); }
+                if (cm == 0xFFFFu) scat(k[i].value, "ALL ON");
+                else if (cm == 0x0000u) scat(k[i].value, "OFF");
+                else if (cm == 0xAAAAu) scat(k[i].value, "EVEN");
+                else if (cm == 0x5555u) scat(k[i].value, "ODD");
+                else { fmt_u(k[i].value, (uint32_t)cm & 0xFFu); }
             }
         } else if (page == PG_ARP && !layer) {
             k[i].present = 1;
@@ -797,10 +1097,63 @@ static void draw_page(void)
         } else if (page == PG_ARP_CFG && !layer) {
             k[i].present = (i == 0);
             if (i == 0) {
-                k[i].label = "ARP PRI";
+                k[i].label = "NOTE PRI";
                 k[i].v = ctl_note_pri & 1u;
                 k[i].max = 1;
                 scat(k[i].value, ctl_note_pri ? "LOW" : "LAST");
+            }
+        } else if (page == PG_CHORD && !layer) {
+            static const uint8_t SWP[3] = {P_CHORD_SW2, P_CHORD_SW3, P_CHORD_SW4};
+            static const uint8_t KSP[3] = {P_CHORD_KS2, P_CHORD_KS3, P_CHORD_KS4};
+            static const char *const CLBL[3] = {"VOICE 2", "VOICE 3", "VOICE 4"};
+            k[i].present = 1;
+            if (i == 0) {
+                uint32_t pm = ed_patch(P_POLY_MODE)->v[P_POLY_MODE];
+                k[i].label = PDEF[P_POLY_MODE].name;
+                k[i].v = (int32_t)pm;
+                k[i].max = PDEF[P_POLY_MODE].max;
+                param_value(k[i].value, P_POLY_MODE, pm);
+            } else {
+                uint32_t j = i - 1u;
+                uint32_t sw = ed_patch(SWP[j])->v[SWP[j]];
+                uint32_t ks = ed_patch(KSP[j])->v[KSP[j]];
+                k[i].label = CLBL[j];
+                k[i].max = 25;
+                if (!sw) {
+                    k[i].v = 0;
+                    scat(k[i].value, "OFF");
+                } else {
+                    k[i].v = (int32_t)(1u + ks);
+                    fmt_s(k[i].value, (int32_t)ks - 12);
+                    scat(k[i].value, " ST");
+                }
+            }
+        } else if (page == PG_SYS_BT && !layer) {
+            k[i].present = 1;
+            if (i == 0) {
+                k[i].label = "BT MIDI";
+                k[i].v = set.bt ? 1 : 0;
+                k[i].max = 1;
+                if (!set.bt) scat(k[i].value, "OFF");
+                else scat(k[i].value, fk_ble_state() == FK_BLE_LINKED ? "LINKED" : "ADV...");
+            } else if (i == 1) {
+                uint32_t lim = engine_get_poly_limit();
+                k[i].label = "POLY LIM";
+                k[i].v = (int32_t)(lim - 4u);
+                k[i].max = 4;
+                fmt_u(k[i].value, lim);
+            } else if (i == 2) {
+                k[i].present = 2;
+                k[i].label = "USB AUD";
+                k[i].v = 0;
+                k[i].max = 0;
+                scat(k[i].value, platform_usb_active() ? "IN+OUT" : "IDLE");
+            } else {
+                k[i].present = 2;
+                k[i].label = "FW VER";
+                k[i].v = 0;
+                k[i].max = 0;
+                scat(k[i].value, APP_VER);
             }
         } else if (layer == L_EDIT || layer == L_FX || layer == L_GLO || layer == L_SAVE) {
             layer_knob(&k[i], i);
@@ -832,10 +1185,30 @@ static void draw_page(void)
             t = title;
         }
         {
-            static char cpu[16];                /* the GLOBAL page: the render time of an audio half (budget 5800 us) */
-            cpu[0] = 0; scat(cpu, "CPU "); fmt_u(cpu + slen(cpu), ui_render_us); scat(cpu, "us");
-            ui_page(t, cat_tag, cat_col, k, save_armed ? "SAVE?" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : 0,
-                    !layer ? page_pos_str(page) : 0);
+            static char cpu[16], batt_note[16];
+            const char *note = 0;
+            if (save_armed) note = "SAVE?";
+            else if (seq_shown() && pat_edited) note = "EDITED";
+            else if (page == PG_GLOBAL && !layer) {
+                cpu[0] = 0; scat(cpu, "CPU "); fmt_u(cpu + slen(cpu), ui_render_us); scat(cpu, "us");
+                note = cpu;
+            } else if (page == PG_SYS_BT && !layer) {
+                int32_t raw = platform_battery_raw();
+                batt_note[0] = 0;
+                if (raw > 0) {
+                    uint32_t mv = (uint32_t)raw * 6600u / 1024u;
+                    if (platform_usb_active()) scat(batt_note, "U ");
+                    fmt_u(batt_note + slen(batt_note), mv / 1000u);
+                    scat(batt_note, ".");
+                    fmt_u(batt_note + slen(batt_note), (mv % 1000u) / 100u);
+                    scat(batt_note, "V ");
+                    fmt_u(batt_note + slen(batt_note), (uint32_t)raw);
+                } else {
+                    scat(batt_note, "BAT --");
+                }
+                note = batt_note;
+            }
+            ui_page(t, cat_tag, cat_col, k, note, !layer ? page_pos_str(page) : 0);
         }
     }
 }
@@ -898,8 +1271,8 @@ static void draw_hints(void)
 static void draw_tags(void) { draw_header(); }
 static void draw_scope(void)
 {
-    if (page == PG_OSC_DRAW) ui_draw_table(pat.draw_table, draw_cur_step);
-    else if (page == PG_OSC_CHOP) ui_chop_mask(pat.chop_mask[chop_cur_target], chop_cur_target);
+    if (page == PG_OSC_DRAW) ui_draw_table(live_draw[ed_b()], draw_cur_step);
+    else if (page == PG_OSC_CHOP) ui_chop_mask(live_chop[ed_b()][chop_cur_target], chop_cur_target);
     else ui_scope(scope, SCOPE_N);
 }
 static void draw_leds(void) { ui_leds(ui_vlevel, NV); }
@@ -1354,7 +1727,7 @@ static void seq_view_knob(knob_view_t *k, uint32_t i)
 /* the full screen: what to draw (the main loop calls these when something changed) */
 static void draw_seq_top(void)
 {
-    static char mid[16], right[20], seq_pos[6];
+    static char mid[16], right[20], seq_pos[8];
     uint32_t t = seq_trk;
     mid[0] = right[0] = 0;
     scat(mid, "PAT "); fmt_u(mid + slen(mid), set.pat + 1u);
@@ -1530,7 +1903,7 @@ static void draw_seq_knobs(void)
 #define KEY0 53u                               /* key 0 = F3 */
 /* the keys and MIDI in: read by the main loop, and while the screen is drawn (app_idle, notes only), so the notes
  * of a chord or among a stream of CCs are not held up by a redraw (a knob page is ~30 ms on the SPI alone) */
-static uint32_t dirty_hdr = 1, dirty_page = 1, dirty_tags = 1, dirty_steps = 1, dirty_scope = 1;
+static uint32_t dirty_hdr = 1, dirty_page = 1, dirty_tags = 1, dirty_steps = 1;
 static uint32_t keys_prev, clk_n, clk_t0, clk_last, idle_ok;
 static uint8_t held_key[27], key_step[27];
 static int notes_shown(void) { return seq_shown() || rec; }   /* the only screens a note changes */
@@ -1572,11 +1945,11 @@ static void keys_in(uint32_t notes_only)
             } else {
                 if (page == PG_OSC_DRAW && !layer && KEY_STEP[k] >= 0 && KEY_STEP[k] < 16) {
                     draw_cur_step = (uint8_t)KEY_STEP[k];
-                    dirty_page = dirty_steps = dirty_scope = 1;
+                    dirty_page = dirty_steps = 1;
                 } else if (page == PG_OSC_CHOP && !layer && KEY_STEP[k] >= 0 && KEY_STEP[k] < 16) {
-                    pat.chop_mask[chop_cur_target] ^= (1u << KEY_STEP[k]);
-                    pat_edited = 1;
-                    dirty_page = dirty_steps = dirty_scope = 1;
+                    live_chop[ed_b()][chop_cur_target] ^= (1u << KEY_STEP[k]);
+                    if (ed_b()) edited_b = 1; else edited = 1;
+                    dirty_hdr = dirty_page = dirty_steps = 1;
                 }
                 play_note(1, held_key[k], KEY_VEL(k)); midi_send(0x90, held_key[k], KEY_VEL(k));
                 if (rec_keys()) rec_note(1, held_key[k], KEY_VEL(k));
@@ -1678,14 +2051,6 @@ static void midi_in(uint32_t notes_only)
                 dirty_page = 1;
             }
             else if (d1 == 7u) ctl_cc7 = d2;
-            else if (d1 == 48u) {
-                uint32_t eco = d2 >= 64u ? 1u : 0u;
-                ctl_rev_eco = eco;
-                if (eco) set.click |= 0x80u; else set.click &= 0x7Fu;
-                set_dirty = 1; set_t = fm1_ms;
-                say(eco ? "REV ECO ON" : "REV HQ");
-                dirty_page = 1;
-            }
             else if (d1 == 64u) ctl_sustain = d2 >= 64u;
             else if (d1 == 111u) {
                 ctl_arp_on = d2 >= 64u ? 1u : 0u;
@@ -1707,6 +2072,13 @@ static void midi_in(uint32_t notes_only)
                 if (d2 >= 64u) ctl_hold |= (1u << ed_b()); else ctl_hold &= ~(1u << ed_b());
                 say((ctl_hold >> ed_b() & 1u) ? "HOLD ON" : "HOLD OFF");
                 dirty_tags = dirty_page = dirty_hdr = 1;
+            }
+            else if (d1 == 118u) {
+                set.hq = d2 >= 64u ? 1u : 0u;
+                hq_mode = set.hq;
+                say(set.hq ? "HQ: ON (44.1k)" : "HQ: ECO (22k)");
+                set_dirty = 1; set_t = fm1_ms;
+                dirty_page = 1;
             }
             else if (d1 == 115u) {
                 uint32_t t = d2;
@@ -1743,15 +2115,15 @@ static void midi_in(uint32_t notes_only)
                 if (d2 == 127u) {
                     patch_t fp;
                     patch_from_factory(&fp, prog < NFACT ? &FACTORY[prog] : &FACT_INIT);
-                    if (prog >= NFACT && memcmp(live.v, fp.v, NPARAM) == 0) {
-                        psect[prog / PS_N].used[prog % PS_N] = 0;
+                    if (prog >= NFACT && memcmp(live.v, fp.v, NPARAM) == 0 && wave_is_default(prog, live_draw[0], live_chop[0])) {
+                        prog_clear(prog);
+                        prog_wave_clear(prog);
                     } else {
+                        patch_auto_name_slot(&live, prog);
                         prog_put(prog, &live);
+                        prog_wave_put(prog, live_draw[0], live_chop[0]);
                     }
-                    if (!ctl_seq_run) {
-                        psect_save(prog / PS_N, &psect[prog / PS_N], sizeof psect[0]);
-                        ps_dirty &= ~(1u << (prog / PS_N));
-                    }
+                    if (!ctl_seq_run) save_flush();
                     edited = 0;
                     set.prog = (uint8_t)prog;
                     set_dirty = 1;
@@ -1795,72 +2167,80 @@ static void app_sysex(uint32_t cmd, const uint8_t *body, uint32_t len)
 {
     if (cmd == 0x20u && len >= 1u) {
 #ifndef OBV_HOST
-        uint32_t s = body[0] == 0x7Fu ? prog : body[0];
-        uint8_t pkt[122];
+        uint8_t is_live = (body[0] == 0xFFu) || (len >= 2u && body[0] == 0x7Fu && (body[1] & 2u));
+        uint32_t s = is_live ? prog : body[0];
+        uint8_t pkt[138];
         patch_t p;
         if (s >= NPROG) return;
-        pkt[0] = (uint8_t)s;
-        pkt[1] = (psect[s / PS_N].used[s % PS_N] ? 1u : 0u) | 2u;
-        if (body[0] == 0x7Fu || (s == prog && edited)) { p = live; pkt[1] |= 1u; }
-        else prog_get(s, &p);
-        memcpy(pkt + 2, &p, sizeof(patch_t));
-        if (body[0] == 0x7Fu || s == prog) {
-            memcpy(pkt + 82, pat.draw_table, 32);
-            memcpy(pkt + 114, pat.chop_mask, 8);
-        } else if (s < NFACT) {
-            memcpy(pkt + 82, FACT_WAVE[s].draw, 32);
-            memcpy(pkt + 114, FACT_WAVE[s].chop, 8);
+        pkt[0] = is_live ? 0xFFu : (uint8_t)s;
+        if (is_live) {
+            pkt[1] = 3u;
+            p = live;
+            memcpy(pkt + 98, live_draw[0], 32);
+            memcpy(pkt + 130, live_chop[0], 8);
         } else {
-            uint32_t k;
-            memset(pkt + 82, 0, 32);
-            for (k = 0; k < 8u; k++) pkt[114 + k] = 0xFFu;
+            bcache_ensure(s / BANK_N);
+            pkt[1] = (uint8_t)((bcache.p_used >> (s % BANK_N)) & 1u);
+            if (s == prog && edited) {
+                p = live;
+                pkt[1] |= 1u;
+                memcpy(pkt + 98, live_draw[0], 32);
+                memcpy(pkt + 130, live_chop[0], 8);
+            } else {
+                int16_t dt[16];
+                uint16_t cm[4];
+                prog_get(s, &p);
+                prog_wave_get(s, dt, cm);
+                memcpy(pkt + 98, dt, 32);
+                memcpy(pkt + 130, cm, 8);
+            }
         }
+        memcpy(pkt + 2, &p, sizeof(patch_t));
         ota_send_msg(0x21u, pkt, sizeof pkt);
 #endif
-    } else if (cmd == 0x21u && len >= 82u) {
-        int is_live = (body[0] == 0x7Fu);
-        uint32_t s = is_live ? prog : body[0], i;
+    } else if (cmd == 0x21u && len >= 138u) {
         uint8_t flags = body[1];
+        uint8_t is_live = (body[0] == 0xFFu) || (body[0] == 0x7Fu && (flags & 2u));
+        uint32_t s = is_live ? prog : body[0], i;
         patch_t p, fp;
+        int16_t dt[16];
+        uint16_t cm[4];
         if (s >= NPROG) return;
         memcpy(&p, body + 2, sizeof(patch_t));
+        memcpy(dt, body + 98, 32);
+        memcpy(cm, body + 130, 8);
         for (i = 0; i < NPARAM; i++)
             if (p.v[i] > PDEF[i].max) p.v[i] = PDEF[i].max;
         if (!is_live) {
             patch_from_factory(&fp, s < NFACT ? &FACTORY[s] : &FACT_INIT);
-            if ((flags & 1u) && !(s >= NFACT && memcmp(p.v, fp.v, NPARAM) == 0)) {
+            if ((flags & 1u) && !(s >= NFACT && memcmp(p.v, fp.v, NPARAM) == 0 && wave_is_default(s, dt, cm))) {
                 prog_put(s, &p);
+                prog_wave_put(s, dt, cm);
             } else {
-                psect[s / PS_N].used[s % PS_N] = 0;
+                prog_clear(s);
+                prog_wave_clear(s);
             }
-            if (!ctl_seq_run) {
-                psect_save(s / PS_N, &psect[s / PS_N], sizeof psect[0]);
-                ps_dirty &= ~(1u << (s / PS_N));
-            }
+            if (!ctl_seq_run && (s == NPROG - 1u || (flags & 4u)))
+                save_flush();
         }
         if (is_live || s == prog || (flags & 4u)) {
             prog = s;
-            if (!is_live) {
-                set.prog = (uint8_t)s;
-                set_dirty = 1;
-                set_t = fm1_ms;
-            }
+            if (!is_live) { set.prog = (uint8_t)s; set_dirty = 1; set_t = fm1_ms; }
             live = p;
-            edited = is_live ? 1 : 0;
-            if (len >= 122u) {
-                memcpy(pat.draw_table, body + 82, 32);
-                memcpy(pat.chop_mask, body + 114, 8);
-                dirty_scope = 1;
+            edited = is_live ? 1u : 0u;
+            if (len >= 138u) {
+                memcpy(live_draw[0], body + 98, 32);
+                memcpy(live_chop[0], body + 130, 8);
             }
         }
         say(is_live ? "SYX LIVE" : "SYX SAVED");
         dirty_hdr = dirty_page = dirty_tags = 1;
-#ifndef OBV_HOST
         {
-            uint8_t ack[2] = {body[0], 0u};
-            ota_send_msg(0x22u, ack, 2u);
+            uint8_t ack[2];
+            ack[0] = (uint8_t)s;
+            ack[1] = 1u;
+            ota_send_msg(0x22u, ack, 2u);   /* confirm the write back to the editor */
         }
-#endif
     } else if (cmd == 0x24u && len >= 2u) {
 #ifndef OBV_HOST
         uint32_t s_raw = body[0], s = s_raw == 0x7Fu ? set.pat : s_raw, c = body[1];
@@ -1912,7 +2292,7 @@ static void app_sysex(uint32_t cmd, const uint8_t *body, uint32_t len)
                 if (pat.tempo >= 40u && pat.tempo <= 240u) { set.tempo = pat.tempo; ctl_tempo = pat.tempo; }
             }
             say("SEQ SAVED");
-            dirty_hdr = dirty_page = dirty_tags = dirty_steps = dirty_scope = 1;
+            dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1;
         }
     }
 }
@@ -1937,34 +2317,26 @@ static void app_main(void)
 #endif
     engine_init();
     cc_map_init();
+    if (!flash_known) say_flash_id();           /* an unlisted flash part: show it once at boot */
     {
-        uint32_t n;
-        for (n = 0; n < NPSECT; n++) {
-            int ok = !psect_load(n, &psect[n], sizeof psect[n]);
-            if (ok && psect[n].tag == PS_TAG_V1) {   /* v1.11 saves: move the name, keep the sound */
-                uint32_t i, k;
-                for (i = 0; i < PS_N; i++)
-                    if (psect[n].used[i]) {
-                        uint8_t nm[PATCH_NAME];
-                        patch_t *p = &psect[n].p[i];
-                        for (k = 0; k < PATCH_NAME; k++) nm[k] = p->v[59 + k];
-                        for (k = 59; k < 65; k++) p->v[k] = PDEF[k].def;
-                        for (k = 0; k < PATCH_NAME; k++) p->v[65 + k] = nm[k];
-                    }
-                psect[n].tag = PS_TAG;
-                ps_dirty |= 1u << n;
-            } else if (!ok || psect[n].tag != PS_TAG) {
-                memset(&psect[n], 0, sizeof psect[n]);
-                psect[n].tag = PS_TAG;
-            }
-        }
+        bsect_migrate();                        /* legacy 99-slot layout -> 128-slot unified bank sectors (one-shot) */
         set.version = 0;
         if (settings_load(&set, sizeof set) || set.version != SET_VERSION) {
             memset(&set, 0, sizeof set);
             set.version = SET_VERSION;
             set.tempo = 120;
+            set.hq = 1;
+            set.poly_lim = 8;
             set_dirty = 1;
         }
+        if (set.hq > 1u) set.hq = 1u;
+        if (set.poly_lim < 4u || set.poly_lim > 8u) set.poly_lim = 8u;
+        hq_mode = set.hq;
+        engine_set_poly_limit(set.poly_lim);
+        if (set.bt > 1u) set.bt = 0u;
+        if (set.ble_bond_ok == 1u)
+            fk_ble_load_bond(set.ble_rand, set.ble_ediv, set.ble_ltk);
+        fk_ble_enable(set.bt);
     }
     if (set.prog >= NPROG) set.prog = 0;
     if (set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
@@ -1972,7 +2344,6 @@ static void app_main(void)
     if (set.midi_ch > 16u) set.midi_ch = 0;
     ctl_tempo = set.tempo;
     ctl_tune8 = set.tune * 256 / 100;
-    ctl_rev_eco = (set.click & 0x80u) != 0u;
     load_pattern(set.pat);
     load_program(set.prog);
     b_load();
@@ -1987,6 +2358,19 @@ static void app_main(void)
         uint32_t rel, b, lit = 0, base = (uint32_t)(KEY0 + 12 * set.oct), np = page;
         int32_t e;
         platform_poll();
+        {
+            uint8_t br[8], bl[16];
+            uint16_t be;
+            if (fk_ble_take_bond(br, &be, bl)) {
+                memcpy(set.ble_rand, br, 8u);
+                set.ble_ediv = be;
+                memcpy(set.ble_ltk, bl, 16u);
+                set.ble_bond_ok = 1u;
+                set_dirty = 1; set_t = fm1_ms;
+                say("BT PAIRED");
+                dirty_page = 1;
+            }
+        }
         if (pat.trk[1].B_PROG != b_loaded) { b_load(); dirty_hdr = dirty_page = dirty_tags = 1; }   /* (a pattern, an undo) */
 
         if (dump_cursor < NPARAM + 8u) {
@@ -2023,7 +2407,7 @@ static void app_main(void)
         smk_pads(base, &dirty_steps);           /* the step pads, the outer keys */
         if (dirty_steps) dirty_page = 1;
 #endif
-        arp_qr = arp_qw;
+        s2_arp_q_flush();
         if (ctl_seq_run && pat.trk[seq_trk].len && ui_seq_pos[seq_trk] != erase_pos) {   /* erasing as the playhead passes */
             uint32_t n;
             erase_pos = ui_seq_pos[seq_trk];
@@ -2059,7 +2443,7 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC_CORE, 6);
                         else if (LL[k] == L_FX) np = cycle_page(PG_FX_MIX, 3);
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_VOICE : PG_GLOBAL;
+                        else if (LL[k] == L_GLO) np = cycle_page(PG_VOICE, 4);
                         else if (is_seq_page(page)) {   /* in the sequencer: PATTERNS; there, save in the slot */
                             pat_save_to(set.pat);   /* (as zp12: SAVE saves now; playing, at the stop) */
                             entry_reset();
@@ -2067,24 +2451,32 @@ static void app_main(void)
                             uint32_t n = save_to % NPROG;
                             if (ed_b()) {   /* (track B's own sound: B takes that program) */
                                 patch_t sb = live_b;
+                                patch_auto_name_slot(&sb, n);
                                 prog_put(n, &sb);
+                                prog_wave_put(n, live_draw[1], live_chop[1]);
                                 b_set(n + 1u);
                                 live_b = sb; edited_b = 0;
-                                if (n == prog && !edited) live = live_b;   /* (A on the same program hears it too) */
+                                if (n == prog && !edited) {
+                                    live = live_b;   /* (A on the same program hears it too) */
+                                    memcpy(live_draw[0], live_draw[1], sizeof live_draw[0]);
+                                    memcpy(live_chop[0], live_chop[1], sizeof live_chop[0]);
+                                }
                             } else {
+                                patch_auto_name_slot(&live, n);
                                 prog_put(n, &live);
+                                prog_wave_put(n, live_draw[0], live_chop[0]);
                                 prog = n; set.prog = (uint8_t)n; edited = 0; set_dirty = 1;
-                                if (pat.trk[1].B_PROG == n + 1u && !edited_b) live_b = live;
-                            }
-                            {
-                                uint32_t si;
-                                for (si = 0; si < NPSECT; si++)
-                                    if (ps_dirty >> si & 1u) psect_save(si, &psect[si], sizeof psect[si]);
-                                ps_dirty = 0;
-                                if (set_dirty) { settings_save(&set, sizeof set); set_dirty = 0; }
+                                if (pat.trk[1].B_PROG == n + 1u && !edited_b) {
+                                    live_b = live;
+                                    memcpy(live_draw[1], live_draw[0], sizeof live_draw[1]);
+                                    memcpy(live_chop[1], live_chop[0], sizeof live_chop[1]);
+                                }
                             }
                             save_armed = 0;
-                            say("SAVED");
+                            /* an explicit save writes now: waiting for silence loses it
+                               when the key is released and the power switch follows */
+                            if (!flash_ok) say_flash_id();
+                            else say(save_flush() ? "SAVE ERR" : "SAVED");
                             dirty_hdr = dirty_tags = 1;
                         } else { save_armed = 1; save_t = fm1_ms; save_to = ed_prog(); dirty_hdr = 1; }
                     }
@@ -2098,7 +2490,7 @@ static void app_main(void)
 #if BOARD_SMK37
         smk_buttons(b, &dirty_steps);           /* FADER BANK, < > */
 #endif
-        ctl_click = (set.click & 0x07u) % NCLICK == CLICK_ON || (rec == REC_ON && (set.click & 0x07u) % NCLICK != CLICK_OFF);
+        ctl_click = set.click % NCLICK == CLICK_ON || (rec == REC_ON && set.click % NCLICK != CLICK_OFF);
         static uint32_t oct_held;
         static uint32_t oct_t;
         static uint8_t oct_used;
@@ -2171,18 +2563,18 @@ static void app_main(void)
             oct_shown = 0;
             dirty_steps = dirty_page = 1;
         }
-        if (b & (1u << BTN_HOME)) {             /* HOME: PERFORM; while a layer is held: lock it open; locked: let it go */
+        if (b & (1u << BTN_HOME)) {             /* HOME: PERFORM / FILTER; while a layer is held: lock it open; locked: let it go */
             if (layer && !layer_lock) { layer_lock = 1; layer_used = 1; say("LOCKED: ITS BUTTON ENDS IT"); }
             else if (layer_lock) { layer = L_NONE; layer_lock = 0; dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu; }
-            else np = PG_PERFORM;
+            else np = cycle_page(PG_PERFORM, 2);
         }
         if (b & ((1u << BTN_ENV) | (1u << BTN_LFO) | (1u << BTN_ARP)) && layer_lock) {   /* (another button lets a lock go) */
             layer = L_NONE; layer_lock = 0; b &= ~((1u << BTN_ENV) | (1u << BTN_LFO) | (1u << BTN_ARP));
             dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu;
         }
-        if (b & (1u << BTN_SEL) && !layer) np = cycle_page(PG_ADV1, 2);   /* the free button: ADV */
+        if (b & (1u << BTN_SEL) && !layer) np = cycle_page(PG_ADV1, 3);   /* the free button: ADV */
         if (b & (1u << BTN_ENV)) np = cycle_page(PG_ADSR, 2);
-        if (b & (1u << BTN_LFO)) np = cycle_page(PG_LFO, 2);
+        if (b & (1u << BTN_LFO)) np = cycle_page(PG_LFO, 3);
         if (b & (1u << BTN_ARP)) {
             arp_btn_down = 1;
             arp_btn_t = fm1_ms;
@@ -2212,12 +2604,18 @@ static void app_main(void)
         if (b & (1u << BTN_PLAY)) {             /* start from step 1 / stop (a take ends with it) */
             if (ctl_seq_run) { ctl_seq_run = 0; if (rec == REC_ON) rec = REC_OFF; }
             else {
-                if (rec == REC_READY) { rec = REC_ON; undo_save(); ctl_count = (set.click & 0x07u) % NCLICK == CLICK_COUNT; }
+                if (rec == REC_READY) { rec = REC_ON; undo_save(); ctl_count = set.click % NCLICK == CLICK_COUNT; }
                 ctl_seq_restart = 1; ctl_seq_run = 1;
             }
             dirty_tags = dirty_steps = 1;
         }
-        if (b & (1u << BTN_REC)) { rec_down = 1; rec_down_t = fm1_ms; }   /* REC acts when let go; held 2 s it clears the track */
+        if (b & (1u << BTN_REC) && layer == L_SAVE) {   /* SAVE held + REC pressed: mutate current patch */
+            mutate();
+            layer_used = 1;
+            save_armed = 0;
+            rec_down = 0;
+            dirty_hdr = dirty_tags = dirty_page = 1;
+        } else if (b & (1u << BTN_REC)) { rec_down = 1; rec_down_t = fm1_ms; }   /* REC acts when let go; held 2 s it clears the track */
         if (rec_down && fm1_ms - rec_down_t > 2000u) {
             uint32_t n;
             undo_save();
@@ -2249,25 +2647,37 @@ static void app_main(void)
             dirty_hdr = dirty_tags = dirty_page = 1;
         }
         if (save_armed && fm1_ms - save_t > 3000u) { save_armed = 0; dirty_page = dirty_hdr = 1; }
-        if (np != page) {
-            if (layer_lock) { layer = L_NONE; layer_lock = 0; }
-            if (is_seq_page(np) != is_seq_page(page)) {   /* into / out of the full-screen sequencer: all new */
-                lcd_fill(0, 0, 240, 240, C_PANEL);
-                dirty_hdr = dirty_tags = 1; scope_state = 1; t_scope = 0;
-            }
-            if (np == PG_OSC_DRAW || np == PG_OSC_CHOP || page == PG_OSC_DRAW || page == PG_OSC_CHOP)
-                dirty_scope = 1;
-            entry_reset();
-            page = np; dirty_page = dirty_steps = 1; step_held = -1; audition_off(); hints_key = 0xFFFFFFFFu; leds_q = 0xFFFFFFFFu;
-        }
+#define GOTO_PAGE(tgt) do { \
+            uint32_t _t = (uint32_t)(tgt); \
+            if (_t != page) { \
+                if (layer_lock) { layer = L_NONE; layer_lock = 0; } \
+                if (is_seq_page(_t) != is_seq_page(page)) { \
+                    lcd_fill(0, 0, 240, 240, C_PANEL); \
+                    dirty_hdr = dirty_tags = 1; scope_state = 1; t_scope = 0; \
+                } \
+                entry_reset(); \
+                page = _t; dirty_page = dirty_steps = 1; step_held = -1; audition_off(); \
+                hints_key = 0xFFFFFFFFu; leds_q = 0xFFFFFFFFu; \
+            } \
+        } while (0)
+        GOTO_PAGE(np);
 
         /* encoders */
         if ((e = fm1_enc_take(ENC_PRESETS)) != 0 && is_seq_page(page) && seq_view != SV_TRACKS) {   /* in the sequencer: the pattern (as zp12) */
             uint32_t from = pat_queue ? pat_queue - 1u : set.pat;
             pat_go((uint32_t)clampi((int32_t)from + (e > 0 ? 1 : -1), 0, NPAT - 1));
             dirty_hdr = dirty_page = dirty_steps = 1;
-        } else if (e && save_armed) {           /* SAVE armed: PRESETS picks the slot to save into ("save as") */
-            save_to = (uint32_t)((int32_t)save_to + e + (int32_t)NPROG * 4) % NPROG;
+        } else if (e && save_armed) {           /* SAVE armed: PRESETS picks the slot to save into (OCT held = ±1 bank) */
+            int oct_h = ((fm1_in.buttons >> BTN_OCT_DOWN) & 1u) || ((fm1_in.buttons >> BTN_OCT_UP) & 1u);
+            int32_t step = oct_h ? (e > 0 ? (int32_t)BANK_N : -(int32_t)BANK_N) : e;
+            save_to = (uint32_t)((int32_t)save_to + step + (int32_t)NPROG * 4) % NPROG;
+            if (oct_h) {
+                static char bmsg[12];
+                oct_used = 1;
+                bmsg[0] = 'B'; bmsg[1] = 'A'; bmsg[2] = 'N'; bmsg[3] = 'K'; bmsg[4] = ' ';
+                bmsg[5] = (char)('0' + (save_to / BANK_N) + 1u); bmsg[6] = 0;
+                say(bmsg);
+            }
             save_t = fm1_ms;
             dirty_hdr = 1;
         } else if (e && seq_trk) {              /* track B chosen (as SLOOP): its sound. Down to 0 = it plays A; up from
@@ -2277,7 +2687,16 @@ static void app_main(void)
             say(pat.trk[1].B_PROG ? "TRACK B: ITS OWN SOUND" : "TRACK B PLAYS SOUND A");
             dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1;
         } else if (e) {
-            load_program((uint32_t)((int32_t)prog + e + (int32_t)NPROG * 4) % NPROG);
+            int oct_h = ((fm1_in.buttons >> BTN_OCT_DOWN) & 1u) || ((fm1_in.buttons >> BTN_OCT_UP) & 1u);
+            int32_t step = oct_h ? (e > 0 ? (int32_t)BANK_N : -(int32_t)BANK_N) : e;
+            load_program((uint32_t)((int32_t)prog + step + (int32_t)NPROG * 4) % NPROG);
+            if (oct_h) {
+                static char bmsg[12];
+                oct_used = 1;
+                bmsg[0] = 'B'; bmsg[1] = 'A'; bmsg[2] = 'N'; bmsg[3] = 'K'; bmsg[4] = ' ';
+                bmsg[5] = (char)('0' + (prog / BANK_N) + 1u); bmsg[6] = 0;
+                say(bmsg);
+            }
             set.prog = (uint8_t)prog; set_dirty = 1; set_t = fm1_ms;
             dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1;
         }
@@ -2285,7 +2704,7 @@ static void app_main(void)
             if ((fm1_in.buttons >> BTN_OCT_DOWN & 1u) || (fm1_in.buttons >> BTN_OCT_UP & 1u)) {
                 oct_used = 1;
                 oct_shown = 1;
-                np = PG_VOICE;
+                GOTO_PAGE(PG_VOICE);
                 int32_t cur = (int32_t)live.v[P_TRANSPOSE];
                 int32_t next = clampi(cur + e, 4, 124);
                 set_param(P_TRANSPOSE, next);
@@ -2304,11 +2723,11 @@ static void app_main(void)
                 dirty_page = dirty_steps = dirty_tags = dirty_hdr = 1;
             }
         }
-        if ((e = fm1_enc_take(ENC_SELECT)) != 0) {   /* SELECT: the tempo, or OCT held = Key Transpose */
+        if ((e = fm1_enc_take(ENC_SELECT)) != 0) {   /* SELECT: fast page changer; GLO held = BPM (jumps to GLOBAL); OCT held = Key Transpose */
             if ((fm1_in.buttons >> BTN_OCT_DOWN & 1u) || (fm1_in.buttons >> BTN_OCT_UP & 1u)) {
                 oct_used = 1;
                 oct_shown = 1;
-                np = PG_VOICE;
+                GOTO_PAGE(PG_VOICE);
                 int32_t cur = (int32_t)live.v[P_TRANSPOSE];
                 int32_t next = clampi(cur + e, 4, 124);
                 set_param(P_TRANSPOSE, next);
@@ -2320,14 +2739,41 @@ static void app_main(void)
                 scat(msg, " st");
                 say(msg);
                 dirty_page = 1;
-            } else {
+            } else if (((fm1_in.buttons >> BTN_GLO) & 1u) || layer == L_GLO) {
                 static char msg[16];
-                set.tempo = (uint8_t)clampi(set.tempo + e, 40, 240); ctl_tempo = set.tempo;
+                layer_used = 1; layer = L_NONE; layer_lock = 0;
+                set.tempo = (uint8_t)clampi((int32_t)set.tempo + e, 40, 240); ctl_tempo = set.tempo;
                 pat.tempo = set.tempo;
                 set_dirty = 1; set_t = fm1_ms;
+                GOTO_PAGE(PG_GLOBAL);
                 msg[0] = 0; scat(msg, "TEMPO "); fmt_u(msg + slen(msg), set.tempo);
                 say(msg);
-                dirty_page |= page == PG_GLOBAL;
+                dirty_page = 1;
+            } else if (is_seq_page(page)) {
+                seq_view = (seq_view + (e > 0 ? 1u : NSV - 1u)) % NSV;
+                entry_reset();
+                dirty_page = dirty_steps = 1;
+            } else {
+                static const uint8_t FAST_PAGES[] = {
+                    /* Row 1: FX -> SEL -> ENV -> LFO -> EDIT -> GLO */
+                    PG_FX_MIX, PG_DELAY, PG_REVERB,
+                    PG_ADV1, PG_ADV2, PG_ADV3,
+                    PG_ADSR, PG_ENV_MOD,
+                    PG_LFO, PG_LFO_MOD, PG_LFO2,
+                    PG_OSC_CORE, PG_OSC2, PG_OSC_MOD, PG_OSC_SUB, PG_OSC_DRAW, PG_OSC_CHOP,
+                    PG_VOICE, PG_CHORD, PG_GLOBAL, PG_SYS_BT,
+                    /* Row 2: HOME -> ARP */
+                    PG_PERFORM, PG_FILTER,
+                    PG_ARP, PG_ARP_CFG
+                };
+                const uint32_t nfast = (uint32_t)(sizeof FAST_PAGES / sizeof FAST_PAGES[0]);
+                uint32_t idx = 0, fi;
+                for (fi = 0; fi < nfast; fi++)
+                    if (FAST_PAGES[fi] == page) { idx = fi; break; }
+                idx = (idx + (e > 0 ? 1u : nfast - 1u)) % nfast;
+                if (layer && !layer_lock) { layer = L_NONE; }
+                GOTO_PAGE(FAST_PAGES[idx]);
+                say(PAGE[page].title);
             }
         }
         for (k = 0; k < 4u; k++) {
@@ -2336,9 +2782,13 @@ static void app_main(void)
             if (e > 1 || e < -1) e *= 3;        /* a fast turn goes further */
             if (page == PG_GLOBAL && !layer && !SMK_PAD_HELD) {   /* (a held layer has the knobs, on every page) */
                 if (k == 0) { set.tempo = (uint8_t)clampi(set.tempo + e, 40, 240); ctl_tempo = set.tempo; pat.tempo = set.tempo; }
-                else if (k == 1) set.click = (uint8_t)((set.click & 0x80u) | (uint32_t)clampi((int32_t)((set.click & 0x07u) % NCLICK) + (e > 0 ? 1 : -1), 0, NCLICK - 1));
+                else if (k == 1) set.click = (uint8_t)clampi((int32_t)(set.click % NCLICK) + (e > 0 ? 1 : -1), 0, NCLICK - 1);
                 else if (k == 2) set.midi_ch = (uint8_t)clampi(set.midi_ch + e, 0, 16);
-                else { set.tune = (int8_t)clampi(set.tune + e, -50, 50); ctl_tune8 = set.tune * 256 / 100; }
+                else {
+                    set.hq = (uint8_t)clampi((int32_t)set.hq + (e > 0 ? 1 : -1), 0, 1);
+                    hq_mode = set.hq;
+                    say(set.hq ? "HQ: ON (44.1k)" : "HQ: ECO (22k)");
+                }
                 set_dirty = 1; set_t = fm1_ms;
             } else if (is_seq_page(page) && !layer && step_held < 0) {   /* the full-screen sequencer's view */
                 seq_view_turn(k, e);
@@ -2356,11 +2806,12 @@ static void app_main(void)
                 else if (k == 1) set_param(P_DRAW_MULT, (int32_t)ed_patch(P_DRAW_MULT)->v[P_DRAW_MULT] + e);
                 else if (k == 2) draw_cur_step = (uint8_t)clampi((int32_t)draw_cur_step + e, 0, 15);
                 else {
-                    int32_t cur = (int32_t)pat.draw_table[draw_cur_step] + e * 1638;
-                    pat.draw_table[draw_cur_step] = (int16_t)clampi(cur, -32767, 32767);
-                    pat_edited = 1;
+                    uint32_t dp = ed_b() ? 1u : 0u;
+                    int32_t cur = (int32_t)live_draw[dp][draw_cur_step] + e * 1638;
+                    live_draw[dp][draw_cur_step] = (int16_t)clampi(cur, -32767, 32767);
+                    if (dp) edited_b = 1; else edited = 1;
                 }
-                dirty_scope = 1;
+                dirty_hdr = 1;
             } else if (page == PG_OSC_CHOP && !layer) {
                 if (k == 0) set_param(P_CHOP_OVTN, (int32_t)ed_patch(P_CHOP_OVTN)->v[P_CHOP_OVTN] + e * 2);
                 else if (k == 1) set_param(P_CHOP_COMB, (int32_t)ed_patch(P_CHOP_COMB)->v[P_CHOP_COMB] + e);
@@ -2368,19 +2819,12 @@ static void app_main(void)
                 else {
                     static const uint16_t MASK_PRESETS[6] = {0xFFFFu, 0x5555u, 0xAAAAu, 0x1111u, 0x8888u, 0x0000u};
                     static uint8_t mask_idx = 0;
+                    uint32_t cp = ed_b() ? 1u : 0u;
                     mask_idx = (uint8_t)clampi((int32_t)mask_idx + e, 0, 5);
-                    pat.chop_mask[chop_cur_target] = MASK_PRESETS[mask_idx];
-                    pat_edited = 1;
+                    live_chop[cp][chop_cur_target] = MASK_PRESETS[mask_idx];
+                    if (cp) edited_b = 1; else edited = 1;
                 }
-                dirty_scope = 1;
-            } else if (page == PG_ADV2 && !layer && k == 3) {
-                uint32_t eco = e > 0 ? 1u : 0u;
-                if (eco != (ctl_rev_eco & 1u)) {
-                    ctl_rev_eco = eco;
-                    if (eco) set.click |= 0x80u; else set.click &= 0x7Fu;
-                    set_dirty = 1; set_t = fm1_ms;
-                    say(eco ? "REV ECO ON" : "REV HQ");
-                }
+                dirty_hdr = 1;
             } else if (page == PG_ARP && !layer) {
                 if (k == 0) {
                     ctl_arp_on = clampi((int32_t)ctl_arp_on + e, 0, 1);
@@ -2404,6 +2848,38 @@ static void app_main(void)
                     say(ctl_note_pri ? "PRI: LOW" : "PRI: LAST");
                 }
                 dirty_hdr = dirty_tags = 1;
+            } else if (page == PG_CHORD && !layer) {
+                static const uint8_t SWP[3] = {P_CHORD_SW2, P_CHORD_SW3, P_CHORD_SW4};
+                static const uint8_t KSP[3] = {P_CHORD_KS2, P_CHORD_KS3, P_CHORD_KS4};
+                if (k == 0) {
+                    set_param(P_POLY_MODE, (int32_t)ed_patch(P_POLY_MODE)->v[P_POLY_MODE] + (e > 0 ? 1 : -1));
+                } else {
+                    uint32_t j = k - 1u;
+                    int32_t idx = ed_patch(SWP[j])->v[SWP[j]] ? (1 + (int32_t)ed_patch(KSP[j])->v[KSP[j]]) : 0;
+                    idx = clampi(idx + (e > 0 ? 1 : -1), 0, 25);
+                    if (idx == 0) set_param(SWP[j], 0);
+                    else { set_param(SWP[j], 1); set_param(KSP[j], idx - 1); }
+                }
+                dirty_hdr = dirty_tags = 1;
+            } else if (page == PG_SYS_BT && !layer) {
+                if (k == 0) {
+                    uint8_t on = (e > 0) ? 1u : 0u;
+                    if (on != set.bt) {
+                        set.bt = on;
+                        fk_ble_enable(on);
+                        set_dirty = 1; set_t = fm1_ms;
+                        say(on ? "BT MIDI ON" : "BT MIDI OFF");
+                    }
+                } else if (k == 1) {
+                    static char msg[16];
+                    uint32_t lim = (uint32_t)clampi((int32_t)engine_get_poly_limit() + (e > 0 ? 1 : -1), 4, 8);
+                    engine_set_poly_limit(lim);
+                    set.poly_lim = (uint8_t)lim;
+                    set_dirty = 1; set_t = fm1_ms;
+                    msg[0] = 0; scat(msg, "POLY LIM "); fmt_u(msg + slen(msg), lim);
+                    say(msg);
+                }
+                dirty_hdr = 1;
             } else if (layer == L_GLO || layer == L_SAVE) {
                 ;
             } else if (seq_shown()) {
@@ -2466,14 +2942,16 @@ static void app_main(void)
         } else if (page == PG_OSC_CHOP && !layer) {
             for (k = 0; k < 27u; k++) {
                 if (KEY_STEP[k] >= 0 && KEY_STEP[k] < 16) {
-                    if ((pat.chop_mask[chop_cur_target] >> KEY_STEP[k]) & 1u) lit |= 1u << k;
+                    if ((live_chop[ed_b()][chop_cur_target] >> KEY_STEP[k]) & 1u) lit |= 1u << k;
                     else glow |= 1u << k;
                 }
             }
         } else {
             for (k = 0; k < NV; k++)
-                if (ui_vlevel[k] > 300 && ui_vnote[k] >= base && ui_vnote[k] < base + 27u)
-                    lit |= 1u << (ui_vnote[k] - base);
+                if (ui_vlevel[k] > 300 && ui_vnote[k] >= base && ui_vnote[k] < base + 27u) {
+                    if (ui_vgate[k]) lit |= 1u << (ui_vnote[k] - base);
+                    else glow |= 1u << (ui_vnote[k] - base);
+                }
             if ((rec || entry_active()) && !ctl_seq_run && pat.trk[seq_trk].len) {   /* recording, writing: the keys of the cursor's step */
                 const step_t *st = seq_step(seq_trk, seq_cur[seq_trk] % pat.trk[seq_trk].len);
                 for (k = 0; k < SEQ_CHORD && st->note[k]; k++)
@@ -2499,13 +2977,13 @@ static void app_main(void)
             fm1_led_key(BTN_REC, lit >> 31 & 1u);
         }
         fm1_led_key(BTN_SEQ, seq_shown());
-        fm1_led_key(BTN_HOME, page == PG_PERFORM);
-        fm1_led_key(BTN_EDIT, page >= PG_OSC_CORE && page <= PG_FILTER);
+        fm1_led_key(BTN_HOME, page == PG_PERFORM || page == PG_FILTER);
+        fm1_led_key(BTN_EDIT, page >= PG_OSC_CORE && page <= PG_OSC_CHOP);
         fm1_led_key(BTN_ENV, page == PG_ADSR || page == PG_ENV_MOD);
-        fm1_led_key(BTN_LFO, page == PG_LFO || page == PG_LFO_MOD);
+        fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_LFO2);
         fm1_led_key(BTN_FX, page == PG_FX_MIX || page == PG_DELAY || page == PG_REVERB);
-        fm1_led_key(BTN_GLO, page == PG_VOICE || page == PG_GLOBAL);
-        fm1_led_key(BTN_SEL, page == PG_ADV1 || page == PG_ADV2);
+        fm1_led_key(BTN_GLO, page >= PG_VOICE && page <= PG_SYS_BT);
+        fm1_led_key(BTN_SEL, page >= PG_ADV1 && page <= PG_ADV3);
         fm1_led_key(BTN_ARP, ctl_arp_on || (hold >> ed_b() & 1u) || page == PG_ARP || page == PG_ARP_CFG);
         fm1_led_key(BTN_SAVE, save_armed);
 #if BOARD_SMK37
@@ -2526,6 +3004,7 @@ static void app_main(void)
         {
         /* the screen: only what changed */
         idle_ok = 1;
+        if (patch_swapped) { patch_swapped = 0; dirty_hdr = dirty_page = dirty_tags = 1; }
         if (is_seq_page(page)) {                /* the full-screen sequencer: its own strips */
             static uint32_t top_key, t_seq, info_key;
             static char info_prev[40];
@@ -2584,14 +3063,11 @@ static void app_main(void)
 #endif
             if (seq_shown() || rec || rec_down || layer) draw_hints();   /* the sequencer's hints instead of the voice LEDs */
             else if (q != leds_q) { leds_q = q; draw_leds(); }
-            if (page == PG_GLOBAL && fm1_ms - t_page >= 250u) dirty_page = 1;
+            if ((page == PG_GLOBAL || page == PG_SYS_BT) && fm1_ms - t_page >= 250u) dirty_page = 1;
         }
         if (seq_shown() || rec) {               /* the sequencer's strip instead of the scope */
             if (ui_seq_ticks != ticks_seen) { ticks_seen = ui_seq_ticks; dirty_steps = 1; }
             if (dirty_steps && fm1_ms - t_steps >= 30u) { dirty_steps = 0; t_steps = fm1_ms; draw_steps(); }
-        } else if (dirty_scope && fm1_ms - t_scope >= 25u) {
-            dirty_scope = 0; t_scope = fm1_ms;
-            draw_scope();
         } else if (scope_state == 3u && fm1_ms - t_scope >= 50u) {
             uint32_t v, best = 0, bl = 0;
             t_scope = fm1_ms;
@@ -2611,13 +3087,9 @@ static void app_main(void)
         }
         }
         idle_ok = 0;
-        if ((set_dirty || ps_dirty) && !ctl_seq_run && engine_quiet() && fm1_ms - set_t > 2000u) {   /* when silent: an erase stalls the sound */
-            uint32_t i;
-            for (i = 0; i < NPSECT; i++)        /* the programs before the settings (a 1.4 update: they leave the settings) */
-                if (ps_dirty >> i & 1u) psect_save(i, &psect[i], sizeof psect[i]);
-            ps_dirty = 0;
-            if (set_dirty) settings_save(&set, sizeof set);
-            set_dirty = 0;
+        if ((set_dirty || bcache_dirty) && !ctl_seq_run && engine_quiet() && fm1_ms - set_t > 2000u) {   /* when silent: an erase stalls the sound */
+            int rc = save_flush();
+            if (save_waited) { say(rc ? "SAVE ERR" : "SAVED"); save_waited = 0; }
         }
         /* the patterns: saved by themselves (3 s after an edit, once stopped), as asked, or left while playing;
          * only when stopped and quiet (an erase stalls the sound) */

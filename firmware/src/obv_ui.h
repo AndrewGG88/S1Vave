@@ -11,7 +11,8 @@
 #define C_PANEL RGB(12, 14, 15)                 /* Deep obsidian matte black */
 #define C_CREAM RGB(242, 246, 250)              /* Ice crisp white */
 #define C_AMBER RGB(0, 230, 163)                /* Roland S-1 Neon Emerald Teal (#00e5a3) */
-#define C_ORANGE RGB(255, 122, 0)               /* Roland S-1 Bright Tangerine Orange (#ff7a00) */
+#define C_ORANGE RGB(255, 122, 0)
+#define C_LOGO_AMBER RGB(255, 107, 24)          /* S2VAVE wordmark accent (#ff6b18), assets/logo.svg */               /* Roland S-1 Bright Tangerine Orange (#ff7a00) */
 #define C_RED RGB(255, 36, 36)                  /* High-brightness 7-segment LED red */
 #define C_RED_DIM RGB(42, 8, 8)                 /* 7-segment LED unlit */
 #define C_DIMT RGB(125, 140, 146)               /* Precision grey-cyan */
@@ -145,6 +146,18 @@ static void cv_knob(int32_t cx, int32_t cy, const char *label, const char *value
     cv_text(cx - text_w(&FONT_S, value) / 2, cy + 24, &FONT_S, value, C_CREAM);
 }
 
+/* Read-only status card aligned with cv_knob slots (no rotary dial/collar/pointer) */
+static void cv_info_card(int32_t cx, int32_t cy, const char *label, const char *value, uint16_t arc_c)
+{
+    uint16_t border = blend565(C_KNOB_HI, arc_c, 96);
+    uint16_t lbl_c = blend565(arc_c, C_CREAM, 65);
+    cv_rect(cx - 12, cy - 49, 24, 2, arc_c);
+    cv_text(cx - text_w(&FONT_S, label) / 2, cy - 44, &FONT_S, label, lbl_c);
+    cv_rect(cx - 27, cy - 18, 54, 34, border);
+    cv_rect(cx - 26, cy - 17, 52, 32, C_SCOPE_BG);
+    cv_text(cx - text_w(&FONT_S, value) / 2, cy - 8, &FONT_S, value, C_CREAM);
+}
+
 /* 7-segment digit, w 16 x h 28, thickness 4: segments a (top) b c d (bottom) e f g (middle) */
 static void cv_seg7(int32_t x, int32_t y, uint32_t digit, uint16_t on, uint16_t off)
 {
@@ -158,6 +171,21 @@ static void cv_seg7(int32_t x, int32_t y, uint32_t digit, uint16_t on, uint16_t 
     cv_rect(x, y + h / 2 + 1, t, h / 2 - 3, m & 16u ? on : off);          /* e */
     cv_rect(x, y + 2, t, h / 2 - 3, m & 32u ? on : off);                  /* f */
     cv_rect(x + 2, y + h / 2 - 2, w - 4, t, m & 64u ? on : off);          /* g */
+}
+
+/* compact 7-segment digit, w 12 x h 26, thickness 3: used for Roland S-1 style "1-01" .. "8-16" header */
+static void cv_seg7_s(int32_t x, int32_t y, uint32_t digit, uint16_t on, uint16_t off)
+{
+    static const uint8_t SEG[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    uint32_t m = SEG[digit % 10u];
+    const int32_t t = 3, w = 12, h = 26;
+    cv_rect(x + 2, y, w - 4, t, m & 1u ? on : off);                       /* a */
+    cv_rect(x + w - t, y + 2, t, h / 2 - 3, m & 2u ? on : off);           /* b */
+    cv_rect(x + w - t, y + h / 2 + 1, t, h / 2 - 3, m & 4u ? on : off);   /* c */
+    cv_rect(x + 2, y + h - t, w - 4, t, m & 8u ? on : off);               /* d */
+    cv_rect(x, y + h / 2 + 1, t, h / 2 - 3, m & 16u ? on : off);          /* e */
+    cv_rect(x, y + 2, t, h / 2 - 3, m & 32u ? on : off);                  /* f */
+    cv_rect(x + 2, y + h / 2 - 1, w - 4, t, m & 64u ? on : off);          /* g */
 }
 
 /* the stripes: three bands of `band` px from row y0. In the letters (text_only, the logo) the text takes the
@@ -205,9 +233,12 @@ static void ui_header(uint32_t prog, const uint8_t *name, uint32_t edited, const
 {
     char n[PATCH_NAME + 2];
     uint32_t i;
+    uint16_t seg_c = b ? C_TRK_B : C_RED;
+    uint32_t num = prog + 1u;
     cv_begin(240, 44, C_PANEL);
-    cv_seg7(6, 6, (prog + 1u) / 10u, b ? C_TRK_B : C_RED, C_RED_DIM);
-    cv_seg7(26, 6, (prog + 1u) % 10u, b ? C_TRK_B : C_RED, C_RED_DIM);
+    cv_seg7_s(4,  7, (num / 100u) % 10u, seg_c, C_RED_DIM);
+    cv_seg7_s(19, 7, (num / 10u) % 10u,  seg_c, C_RED_DIM);
+    cv_seg7_s(34, 7, num % 10u,          seg_c, C_RED_DIM);
     for (i = 0; i < PATCH_NAME; i++) n[i] = (char)name[i];
     n[PATCH_NAME] = edited ? '*' : 0;
     n[PATCH_NAME + 1] = 0;
@@ -256,7 +287,10 @@ static void ui_page(const char *title, const char *cat_tag, uint16_t cat_col, co
         cv_text(nx, 1, &FONT_S, note, pg_pos ? C_ORANGE : C_RED);
     }
     for (i = 0; i < 4; i++)
-        if (k[i].present) {
+        if (k[i].present == 2) {
+            cv_info_card(30 + 60 * i, 62, k[i].label, k[i].value, k[i].col ? k[i].col : cat_col);
+            app_idle();
+        } else if (k[i].present) {
             cv_knob(30 + 60 * i, 62, k[i].label, k[i].value, k[i].v, k[i].max, k[i].bip, k[i].col ? k[i].col : cat_col);
             app_idle();                         /* (a knob is ~1 ms: the keys and MIDI in between) */
         }
@@ -628,7 +662,7 @@ static void ui_seq_lines(const char *l1, uint16_t c1, const char *l2, const char
     cv_blit(0, 136);
 }
 
-/* S1VAVE Boot Splash: S1VAVE synth logo, 8-voice description, glowing Andrew GG cyber orb,
+/* S2VAVE Boot Splash: S2VAVE wordmark, dual-oscillator description, glowing Andrew GG cyber orb,
  * electric cyan creator attribution, and version footer across two 120px DMA strips */
 #include "splash_s1vave.h"
 
@@ -637,15 +671,15 @@ static void splash_frame(uint32_t fade, uint32_t sub)
     int32_t x, y;
     int32_t x0 = (240 - SPLASH_LOGO_W) / 2;
     int32_t ox = (240 - SPLASH_ORB_W) / 2;
-    const char *t1 = "8-VOICE TWEAK SYNTH";
+    const char *t1 = "DUAL-OSC TWEAK SYNTH";
     const char *t2 = "FOR M-VAVE FM-1";
     const char *t_by = "BY ANDREW GG";
 #ifndef APP_VER
-#define APP_VER "2.0.1"
+#define APP_VER "3.0"
 #endif
     const char *t_ver = "VERSION " APP_VER "  *  OPEN SOURCE";
 
-    /* Strip 1: S1VAVE Logo + Subtitles + Rule (Rows 0..119) */
+    /* Strip 1: S1VAVE wordmark + Subtitles + Rule (Rows 0..119) */
     cv_begin(240, 120, C_PANEL);
     for (y = 0; y < SPLASH_LOGO_H; y++) {
         for (x = 0; x < SPLASH_LOGO_W; x++) {
