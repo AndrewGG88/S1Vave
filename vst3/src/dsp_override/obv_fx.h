@@ -40,7 +40,7 @@ static inline __attribute__((always_inline)) void *dsp_far_ptr(void *p) { void *
 #define FX_MEM_N (CHO_N + 2u * DLY_MAX + REV_N)
 
 typedef struct { int16_t *b; uint32_t len, w; } line_t;   /* w: where the next sample goes */
-static int16_t fx_mem[FX_MEM_N] __attribute__((section(".pool")));
+static int16_t fx_mem[FX_MEM_N];
 static uint32_t fx_used;
 
 #ifndef S2_PUB

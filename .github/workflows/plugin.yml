@@ -106,10 +106,12 @@ jobs:
             --install-location /Applications \
             dist_pkg/S1Vave-Standalone.pkg
 
+          mkdir -p dist_pkg/resources
+          cp LICENSE dist_pkg/resources/LICENSE.txt
           sed "s/__VERSION__/${S1_VER}/g" vst3/installer/macos/distribution.xml > dist_pkg/distribution.xml
           productbuild --distribution dist_pkg/distribution.xml \
             --package-path dist_pkg \
-            --resources . \
+            --resources dist_pkg/resources \
             S1Vave-macOS-Universal.pkg
 
       - name: Package (Windows Zip + Inno Setup Installer)

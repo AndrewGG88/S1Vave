@@ -2,7 +2,7 @@
 <installer-gui-script minSpecVersion="1">
     <title>S1Vave __VERSION__</title>
     <organization>com.andrewgg</organization>
-    <license file="LICENSE"/>
+    <license file="LICENSE.txt"/>
     <options customize="allow" require-scripts="false" hostArchitectures="x86_64,arm64"/>
     <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
 
