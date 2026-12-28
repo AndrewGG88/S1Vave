@@ -7,7 +7,7 @@
  * hard-sync reset are the same event, so one piece of code serves both (as the plan in CLAUDE.md). */
 #include "obv_tables.h"
 
-static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+static inline __attribute__((always_inline)) int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* tanh(x / 32768 * 2) * 32767, interpolated: x = +-32768 -> +-0.76 full scale, +-65536 -> +-0.96 */
 static inline __attribute__((always_inline)) int32_t softclip(int32_t x)
@@ -20,7 +20,7 @@ static inline __attribute__((always_inline)) int32_t softclip(int32_t x)
     return x < 0 ? -y : y;
 }
 
-static inline uint32_t xorshift(uint32_t *st)
+static inline __attribute__((always_inline)) uint32_t xorshift(uint32_t *st)
 {
     uint32_t s = *st;
     s ^= s << 13;
@@ -102,6 +102,49 @@ static inline __attribute__((always_inline)) int32_t osc_step(osc_t *o, uint32_t
     return out;
 }
 
+/* Continuous band-limited Saw <-> Square <-> Narrow Pulse morph:
+ * M(ph, a, pw) = Saw(ph) - a * Saw(ph + pw), a in Q5 (0..32).
+ * a=0 -> pure Saw; a=32, pw=0.5 -> pure 50% Square; a=32, pw<0.5 -> narrow Pulse.
+ * Zero DC offset for all (a, pw); exact polyBLEP on both discontinuities. */
+static inline __attribute__((always_inline)) int32_t osc_morph_naive(uint32_t ph, uint32_t pw, int32_t a_q5)
+{
+    int32_t s1 = (int32_t)(ph >> 16) - 32768;
+    int32_t s2 = (int32_t)((ph + pw) >> 16) - 32768;
+    return s1 - ((s2 * a_q5) >> 5);
+}
+
+static inline __attribute__((always_inline)) int32_t osc_morph_saw_pls(
+    osc_t *o, uint32_t inc, uint32_t d, uint32_t pw, int32_t a_q5, int32_t reset_t)
+{
+    uint32_t old = o->ph, ph = old + inc;
+    int32_t cur, out = o->prev;
+    int32_t h2 = a_q5 << 11; /* +65536 * (a_q5 / 32) */
+    if (reset_t < 0 || !d) {
+        cur = osc_morph_naive(ph, pw, a_q5);
+        if (ph < inc && d)
+            osc_event(&out, &cur, -65536, (int32_t)(ph / d));
+        if (a_q5 > 0 && ph + pw < inc && d)
+            osc_event(&out, &cur, h2, (int32_t)((ph + pw) / d));
+    } else {
+        uint32_t at = ph - d * (uint32_t)reset_t;
+        int32_t t;
+        ph = d * (uint32_t)reset_t;
+        cur = osc_morph_naive(ph, pw, a_q5);
+        if (at < old) {
+            t = (int32_t)(at / d) + reset_t;
+            osc_event(&out, &cur, -65536, t > 32767 ? 32767 : t);
+        }
+        if (a_q5 > 0 && at + pw < old + pw) {
+            t = (int32_t)((at + pw) / d) + reset_t;
+            osc_event(&out, &cur, h2, t > 32767 ? 32767 : t);
+        }
+        osc_event(&out, &cur, osc_morph_naive(0, pw, a_q5) - osc_morph_naive(at, pw, a_q5), reset_t);
+    }
+    o->ph = ph;
+    o->prev = cur;
+    return out;
+}
+
 /* ---- trapezoidal state-variable filter (A. Simper), coefficients per block in Q13 */
 typedef struct { int32_t a1, a2, a3, k; } svf_coef_t;
 typedef struct { int32_t ic1, ic2; } svf_state_t;
@@ -149,14 +192,25 @@ static inline __attribute__((always_inline)) int32_t svf_lp(const svf_coef_t *c,
     return v2;
 }
 
-/* ---- Roland S-1 Extensions: OSC DRAW, OSC CHOP, Pink Noise */
+/* ---- Roland S-1 Extensions: OSC DRAW, OSC CHOP, Pink Noise ----
+ * Everything here is 32-bit: the pi32v2 has no 64-bit multiplier (an int64 product
+ * is a soft library call) and these run per sample, per voice - chop up to 4x. */
+
+/* (sample * g) >> 15 in 32-bit ops only: |sample| < 2^22, |g| <= 32767.
+ * g is split into bytes so both products fit the chip's 32-bit multiplier. */
+static inline __attribute__((always_inline)) int32_t q15_scale(int32_t sample, int32_t g)
+{
+    int32_t hi = sample * (g >> 8);
+    int32_t lo = sample * (g & 255);
+    return (hi >> 7) + (lo >> 15);
+}
 
 /* OSC DRAW: 16-step user wavetable lookup with Multiply (1.0x to 32.0x in Q8) and Step/Slope interpolation */
 enum { DRAW_OFF, DRAW_STEP, DRAW_SLOPE };
 
 static inline __attribute__((always_inline)) int32_t osc_draw_sample(const int16_t *draw_table, uint32_t ph, uint32_t mult_q8, uint32_t mode)
 {
-    uint32_t eff_ph = (uint32_t)(((uint64_t)ph * mult_q8) >> 8);
+    uint32_t eff_ph = ph * (mult_q8 >> 8);   /* == the old ((uint64)ph * mult_q8) >> 8, wrapped */
     uint32_t idx = (eff_ph >> 28) & 15u;
     if (mode == DRAW_STEP) {
         /* Soften the step edge to prevent wideband aliasing clicks */
@@ -166,7 +220,7 @@ static inline __attribute__((always_inline)) int32_t osc_draw_sample(const int16
             int32_t v_prev = draw_table[prev_idx];
             int32_t v_curr = draw_table[idx];
             uint32_t t = sub << 3; /* 0..248 (Q8) */
-            return v_prev + (int32_t)(((int64_t)(v_curr - v_prev) * t) >> 8);
+            return v_prev + (((v_curr - v_prev) * (int32_t)t) >> 8);
         }
         return (int32_t)draw_table[idx];
     } else { /* DRAW_SLOPE */
@@ -175,10 +229,10 @@ static inline __attribute__((always_inline)) int32_t osc_draw_sample(const int16
         /* Cubic smoothstep interpolation S(t) = 3t^2 - 2t^3 to round sharp vertex corners */
         int32_t t = (int32_t)(frac >> 1); /* Q15: 0..32767 */
         int32_t t2 = (t * t) >> 15;       /* Q15 */
-        int32_t smooth_t = (int32_t)(((int64_t)t2 * (98304 - 2 * t)) >> 16); /* Q15: 0..32768 */
+        int32_t smooth_t = (t2 * (98304 - 2 * t)) >> 16; /* Q15: 0..16383 (all 32-bit) */
         int32_t v0 = draw_table[idx];
         int32_t v1 = draw_table[next_idx];
-        return v0 + (int32_t)(((int64_t)(v1 - v0) * smooth_t) >> 15);
+        return v0 + (((v1 - v0) * smooth_t) >> 15);
     }
 }
 
@@ -196,10 +250,8 @@ static inline int32_t chop_calc_masked_gain(uint32_t ovtn)
     }
 }
 
-static inline __attribute__((always_inline)) int32_t osc_chop_sample(int32_t sample, uint32_t ph, uint16_t mask, uint32_t comb_q8, int32_t g_masked)
+static inline __attribute__((always_inline)) int32_t osc_chop_sample(int32_t sample, uint32_t chop_ph, uint16_t mask, int32_t g_masked)
 {
-    if (g_masked == 32767) return sample; /* Dry / passthrough */
-    uint32_t chop_ph = (uint32_t)(((uint64_t)ph * comb_q8) >> 8);
     uint32_t slice = (chop_ph >> 28) & 15u;
     uint32_t next_slice = (slice + 1u) & 15u;
     int32_t g_curr = (mask & (1u << slice)) ? 32767 : g_masked;
@@ -209,9 +261,9 @@ static inline __attribute__((always_inline)) int32_t osc_chop_sample(int32_t sam
     if (g_curr != g_next && pos >= 224u) {
         /* Soft linear ramp over the final 32/256 of the slice */
         uint32_t t = (pos - 224u) << 3; /* 0..248 in Q8 */
-        g = g_curr + (int32_t)(((int64_t)(g_next - g_curr) * t) >> 8);
+        g = g_curr + (((g_next - g_curr) * (int32_t)t) >> 8);
     }
-    return (int32_t)(((int64_t)sample * g) >> 15);
+    return q15_scale(sample, (g * 21294) >> 15);  /* 21294/32768: the chop stage's level */
 }
 
 /* Pink Noise Generator: 3-pole Gardner IIR filter + 2-pole Roland analog RC warmer */
@@ -222,14 +274,16 @@ typedef struct {
 
 static inline __attribute__((always_inline)) int32_t pink_noise_step(pink_noise_t *pn, int32_t white)
 {
-    /* Clean Gardner pinking poles scaled to guarantee zero internal clipping */
-    pn->b0 = (int32_t)(((int64_t)pn->b0 * 32691 + (int64_t)white * 464) >> 15);
-    pn->b1 = (int32_t)(((int64_t)pn->b1 * 31555 + (int64_t)white * 1400) >> 15);
-    pn->b2 = (int32_t)(((int64_t)pn->b2 * 18677 + (int64_t)white * 4400) >> 15);
+    /* Gardner pinking poles as one-pole updates: (b*c + w*wq) >> 15 == b + ((w*wq - b*(32768-c)) >> 15).
+     * Identical result to the 64-bit form, every product 32-bit. */
+    pn->b0 += ((white * 464) - (pn->b0 * 77)) >> 15;
+    pn->b1 += ((white * 1400) - (pn->b1 * 1213)) >> 15;
+    pn->b2 += ((white * 4400) - (pn->b2 * 14091)) >> 15;
     int32_t out = pn->b0 + pn->b1 + pn->b2;
-    /* Gentle 2-pole lowpass matching Roland S-1 / SH-101 analog transistor RC roll-off */
-    pn->lp1 += (int32_t)(((int64_t)(out - pn->lp1) * 24000) >> 15);
-    pn->lp2 += (int32_t)(((int64_t)(pn->lp1 - pn->lp2) * 28000) >> 15);
+    /* Gentle 2-pole lowpass matching Roland S-1 / SH-101 analog transistor RC roll-off
+     * (24000 = 750<<5, 28000 = 875<<5: same ratio, no 64-bit needed) */
+    pn->lp1 += ((out - pn->lp1) * 750) >> 10;
+    pn->lp2 += ((pn->lp1 - pn->lp2) * 875) >> 10;
     return pn->lp2;
 }
 

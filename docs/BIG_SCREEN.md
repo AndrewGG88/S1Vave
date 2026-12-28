@@ -30,6 +30,11 @@ Videos: S1VAVE on FM-1 Big Screen (https://youtu.be/o8x_vMJop6w, en español htt
 the side-by-side comparison, Big Screen: 16 times less (https://youtu.be/de2LiwWndVs, en español
 https://youtu.be/kLDjJTrZ-9c).
 
+## S1VAVE V3.0
+
+V3.0 leaves less free RAM (the CPU1 stacks), so the Big Screen queue is 3 KB (was 6) and the USB SysEx queue 256
+entries (was 512). The numbers above were measured on V2.0.1; V3.0 is built but not yet measured on an FM-1.
+
 ## Build
 
 `sh build.sh` from the repository root (FM-1 target). Big Screen code: `firmware/src/fm1bs_mirror.c`,

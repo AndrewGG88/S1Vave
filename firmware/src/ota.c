@@ -41,6 +41,9 @@ _Static_assert(OTA_AREA + OTA_AREA_LEN <= 0xC0000u && OTA_AREA >= 0x9D000u, "SMK
 #define OTA_LDR_HCRC 0xEBAAu                     /* official update loader (usb_hid_ota.bin) */
 #define OTA_LDR_DCRC 0x5881u
 #define OTA_LDR_LEN 0x4DE1u
+#define OTA_MBOOT_HCRC 0x652Au                   /* m-bootloader 3.1 (fm1-uboot-3.1.fwsc, FM-1 only) */
+#define OTA_MBOOT_DCRC 0x6ED3u
+#define OTA_MBOOT_LEN 18194u
 #define OTA_FRAME_MAX 640u                       /* 512-B response = 605 wire bytes */
 
 static int ota_wire_send(const uint8_t *p, uint32_t n);
@@ -296,10 +299,11 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
     ota_show(1, 0);
     if ((rc = ota_ufw(hdr, &fl_off, &fl_len, &ota_off, &ota_len, &fl_crc)) != 0)
         return rc;
-    if (!fl_off || !ota_off)
+    if (!ota_off)
         return -3;
     /* 2. which loader: the official one (known CRCs; it rewrites the whole flash.bin
-     *    including the head) or Felucca's own (app area only, checks the chip key) */
+     *    including the head), Felucca's own (app area only, checks the chip key),
+     *    or m-bootloader 3.1 (loader-only package, FM-1 only, exact CRC match). */
     if (ota_read(ota_off, b, 512))
         return -6;
     len = ota_rd32(b + 8);
@@ -310,7 +314,17 @@ static int ota_stage(void)                       /* steps 1..6; 0 = host said su
     official = ota_rd16(b) == OTA_LDR_HCRC && ota_rd16(b + 2) == OTA_LDR_DCRC && len == OTA_LDR_LEN;
     for (i = 0x48, own = 0; i + 16u <= 0x48u + 64u && !own; i++)    /* first LZ4 literals: crt0_ldr.S */
         own = ota_memeq(b + i, (const uint8_t *)"FELUCCA-LOADER-1", 16) && ota_rd32(b + 0x20 + 4) <= 0x14000u;
-    if (!official && !own)
+#if !BOARD_SMK37
+    uint32_t mboot = !fl_off &&
+                     ota_rd16(b) == OTA_MBOOT_HCRC &&
+                     ota_rd16(b + 2) == OTA_MBOOT_DCRC &&
+                     len == OTA_MBOOT_LEN;
+#else
+    uint32_t mboot = 0;
+#endif
+    if (!fl_off && !mboot)
+        return -3;
+    if (!official && !own && !mboot)
         return -7;
     if (official) {                    /* the official loader writes the head: it must equal ours */
         ota_show(2, 0);

@@ -9,6 +9,37 @@
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #endif
+#ifndef VIBE_RELEASE
+#ifdef _MSC_VER
+#define VIBE_RELEASE() _ReadWriteBarrier()
+#define VIBE_ACQUIRE() _ReadWriteBarrier()
+#elif defined(__GNUC__) || defined(__clang__)
+#define VIBE_RELEASE() __asm__ volatile("" ::: "memory")
+#define VIBE_ACQUIRE() __asm__ volatile("" ::: "memory")
+#else
+#define VIBE_RELEASE() ((void)0)
+#define VIBE_ACQUIRE() ((void)0)
+#endif
+#endif
+#ifndef DSP_RAM
+#if defined(__pi32__) || (!defined(__wasm__) && !defined(_WIN32) && !defined(__x86_64__) && !defined(__aarch64__))
+#define DSP_RAM __attribute__((section(".dsp_ram")))
+static inline __attribute__((always_inline)) void *dsp_far_ptr(void *p) { void *volatile q = p; return q; }
+#define DSP_FAR(fn) ((__typeof__(&fn))dsp_far_ptr((void *)&fn))
+#else
+#define DSP_RAM
+#define DSP_FAR(fn) (fn)
+#endif
+#endif
+
+#ifndef S2_PUB
+#define S2_PUB static
+#endif
+#ifndef FS
+#define FS 44100u
+#endif
+#include "sh101_vcf.h"
+#include "obv_lim.h"
 
 #define NV 8u                                   /* 8-voice polyphony matching extended architecture */
 #define NHELD 16u
@@ -22,11 +53,15 @@ typedef struct {
     osc_t o_sqr;                                /* Square / Pulse / DRAW oscillator */
     osc_t o_saw;                                /* Sawtooth oscillator */
     osc_t o_sub;                                /* Sub-oscillator */
+    osc_t o_osc2;                               /* S2Vave OSC 2 (Dual Oscillator) */
+    uint32_t inc2;                              /* OSC 2 phase increment */
     pink_noise_t pn;                            /* Pink noise state */
     uint32_t noise;                             /* PRNG seed per voice */
     env_t fe, ae;                               /* Filter and amp envelopes */
     svf_state_t f1, f2;                         /* 4-pole cascaded SVF stages */
     svf_coef_t c1, c2;
+    sh101_coef_t shc;                           /* SH-101 IR3109 VCF (filter color 6) */
+    sh101_state_t shs;
     uint32_t inc, pw;                           /* Phase step & pulse width */
     int32_t amp0, amp1;                         /* Q15 amplitude slew */
     int32_t pitch16, target16;                  /* Q16 semitones: glide */
@@ -43,19 +78,21 @@ typedef struct {
 } voice_t;
 
 /* Two sounds: Sound A (main) and Track B's sound */
-static patch_t live, live_b, live_bq;
+S2_PUB patch_t live, live_b, live_bq;
 volatile uint32_t engine_ready;                 /* set after engine_init(); ISR outputs silence until then */
-static volatile uint32_t ctl_bq_swap;
+S2_PUB volatile uint32_t ctl_bq_swap;
 static uint32_t b_own;
 static voice_t vc[NV];
+static obv_lim_t eng_lim;
+static int32_t dc_l, dc_r;
 static uint32_t vseq, rr;
 
 /* Sequencer accessor forward declarations */
 static uint32_t seq_b_own(void);
 static uint32_t seq_b_dry(void);
 static void seq_tick(void);
-static inline const int16_t *seq_draw_table(void);
-static inline const uint16_t *seq_chop_masks(void);
+static inline __attribute__((always_inline)) const int16_t *seq_draw_table(uint32_t part);
+static inline __attribute__((always_inline)) const uint16_t *seq_chop_masks(uint32_t part);
 
 /* Note Event FIFO */
 typedef struct { uint8_t type, note, vel, part; } nev_t;
@@ -63,7 +100,7 @@ typedef struct { uint8_t type, note, vel, part; } nev_t;
 static nev_t nq[NQ];
 static volatile uint32_t nq_w, nq_r;
 
-static void note_event_p(uint32_t part, uint32_t on, uint32_t note, uint32_t vel)
+S2_PUB void note_event_p(uint32_t part, uint32_t on, uint32_t note, uint32_t vel)
 {
     if (nq_w - nq_r >= NQ) return;
     nq[nq_w % NQ].part = (uint8_t)part;
@@ -71,34 +108,36 @@ static void note_event_p(uint32_t part, uint32_t on, uint32_t note, uint32_t vel
     nq[nq_w % NQ].note = (uint8_t)note;
     nq[nq_w % NQ].vel = (uint8_t)vel;
     RING_PUBLISH();
+    VIBE_RELEASE();
     nq_w++;
 }
 static void note_event(uint32_t on, uint32_t note, uint32_t vel) { note_event_p(0, on, note, vel); }
 
 /* Realtime Controllers */
-static volatile int32_t ctl_bend;               /* -8192..8191 */
-static volatile uint32_t ctl_sustain, ctl_hold, ctl_cc7 = 127;
-static volatile int32_t ctl_vib;
-static volatile int32_t ctl_tune8;              /* Master tune, Q8 */
+S2_PUB volatile int32_t ctl_bend;               /* -8192..8191 */
+S2_PUB volatile uint32_t ctl_sustain, ctl_hold, ctl_cc7 = 127;
+S2_PUB volatile int32_t ctl_vib;
+S2_PUB volatile int32_t ctl_tune8;              /* Master tune, Q8 */
 
 /* ADV stereo (P_SPREAD / P_DETUNE): applied at note-on only - voice_start already carries
  * pan and det8, the per-sample path is untouched. Defaults 0 = the stock Roland S-1. */
 #define SPREAD64()  ((int32_t)pv[P_SPREAD] * 64 / 100)     /* 0..64 pan width */
 #define DETUNE8()   ((int32_t)pv[P_DETUNE] * 256 / 100)    /* cents -> Q8 */
-static volatile uint32_t ctl_tempo = 120, ctl_ext_quarter;
-static volatile uint32_t ctl_arp_restart, ctl_panic;
-static volatile uint32_t ctl_arp_on;
-static volatile uint32_t ctl_arp_type;
-static volatile uint32_t ctl_arp_rate = 2;      /* 1/16 */
-static volatile uint32_t ctl_note_pri;          /* 0=Last, 1=Low */
+S2_PUB volatile uint32_t ctl_tempo = 120, ctl_ext_quarter;
+S2_PUB volatile uint32_t ctl_arp_restart, ctl_panic;
+S2_PUB volatile uint32_t ctl_arp_on;
+S2_PUB volatile uint32_t ctl_arp_type;
+S2_PUB volatile uint32_t ctl_arp_rate = 2;      /* 1/16 */
+S2_PUB volatile uint32_t ctl_note_pri;          /* 0=Last, 1=Low */
 
 /* UI Telemetry (ISR -> Main Loop) */
-static volatile int32_t ui_vlevel[NV];
-static volatile uint8_t ui_vnote[NV];
-static volatile uint32_t ui_render_us, ui_arp_step;
+S2_PUB volatile int32_t ui_vlevel[NV];
+S2_PUB volatile uint8_t ui_vnote[NV];
+S2_PUB volatile uint8_t ui_vgate[NV];
+S2_PUB volatile uint32_t ui_render_us, ui_arp_step;
 #define SCOPE_N 240u
-static int16_t scope[SCOPE_N];
-static volatile uint32_t scope_state, scope_stride = 4;
+S2_PUB int16_t scope[SCOPE_N];
+S2_PUB volatile uint32_t scope_state, scope_stride = 4;
 
 /* Held Notes List */
 static struct { uint8_t note, vel, phys; } held[2][NHELD];
@@ -119,10 +158,47 @@ typedef struct {
     int32_t g_chop_masked;
     uint32_t poly_mode, porta_mode, glide_k;
     int32_t fine_tune8, range_semi8, transp_semi8;
+    /* S2Vave OSC 2 & Cross-Modulation */
+    int32_t lvl_osc2, lvl_ring;
+    uint32_t osc2_wave, osc_sync, flt_mode;
+    int32_t fm_depth_q12, osc2_shape;
+    /* Riser effect state */
+    int32_t riser_sm, riser_reso_k, riser_shape, riser_lvl;
+    uint32_t riser_mode, riser_ph;
 } part_t;
 
+static int16_t chop_env[4][256];
+static uint32_t chop_cache_ovtn = 0xFFFFFFFFu;
+static uint16_t chop_cache_mask[4] = {0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu};
+
+static DSP_RAM void chop_env_rebuild(uint32_t ovtn, int32_t g_masked, const uint16_t *masks)
+{
+    uint32_t t, idx;
+    if (chop_cache_ovtn == ovtn &&
+        chop_cache_mask[0] == masks[0] && chop_cache_mask[1] == masks[1] &&
+        chop_cache_mask[2] == masks[2] && chop_cache_mask[3] == masks[3]) return;
+    chop_cache_ovtn = ovtn;
+    for (t = 0; t < 4u; t++) {
+        uint16_t mask = masks[t];
+        chop_cache_mask[t] = mask;
+        for (idx = 0; idx < 256u; idx++) {
+            uint32_t slice = (idx >> 4) & 15u;
+            uint32_t next_slice = (slice + 1u) & 15u;
+            int32_t g_curr = (mask & (1u << slice)) ? 32767 : g_masked;
+            int32_t g_next = (mask & (1u << next_slice)) ? 32767 : g_masked;
+            uint32_t pos = (idx & 15u) << 4;
+            int32_t g = g_curr;
+            if (g_curr != g_next && pos >= 224u) {
+                uint32_t r = (pos - 224u) << 3;
+                g = g_curr + (((g_next - g_curr) * (int32_t)r) >> 8);
+            }
+            chop_env[t][idx] = (int16_t)((g * 21294) >> 15);
+        }
+    }
+}
+
 static int32_t lfo_shape(const part_t *g, uint32_t ph, uint32_t shape);
-static part_t pt[2] = {{&live, 0, 0, 0, 0, 60 << 16}, {&live, 0, 0, 0, 0, 60 << 16}};
+S2_PUB part_t pt[2] = {{&live, 0, 0, 0, 0, 60 << 16}, {&live, 0, 0, 0, 0, 60 << 16}};
 
 static void parts_point(void)
 {
@@ -157,6 +233,21 @@ static const int8_t  VINT_ENV_WARM[NV]   = {4, -3, 5, -4, 3, -2, 4, -3};
 static const int32_t VINT_PW8_WARM[NV]   = {-0x01800000, 0x01200000, -0x00D00000, 0x01A00000, -0x01000000, 0x01400000, -0x00A00000, 0x01600000};
 static const int8_t  RANGE_SEMITONES[6] = {-36, -24, -12, 0, 12, 24};
 
+static volatile uint32_t poly_limit = NV;       /* selectable 4..8 voice cap */
+S2_PUB uint32_t engine_get_poly_limit(void)
+{
+    uint32_t lim = poly_limit;
+    if (lim < 4u) lim = 4u;
+    if (lim > NV) lim = NV;
+    return lim;
+}
+S2_PUB void engine_set_poly_limit(uint32_t lim)
+{
+    if (lim < 4u) lim = 4u;
+    if (lim > NV) lim = NV;
+    poly_limit = lim;
+}
+
 static void voice_pan(voice_t *v, int32_t pan)
 {
     uint32_t pos = (uint32_t)(clampi(pan, -64, 64) + 64);
@@ -167,6 +258,7 @@ static void voice_pan(voice_t *v, int32_t pan)
 static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, int32_t det8, int32_t pan, uint8_t c_idx)
 {
     const uint8_t *pv = pt[part].p->v;
+    uint32_t was_idle = (v->ae.stage == E_IDLE);
     v->part = (uint8_t)part;
     v->note = (uint8_t)note;
     v->vel = (uint8_t)vel;
@@ -185,33 +277,35 @@ static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, 
     v->o_sqr.ph += jitter;
     v->o_saw.ph = v->o_sqr.ph;
     v->o_sub.ph = (pv[P_SUB_TYPE] % 3u == SUB_1OC) ? (v->o_sqr.ph >> 1) : (v->o_sqr.ph >> 2);
-    if (pv[P_RESO] > 110) {
-        v->f2.ic1 += (int32_t)pv[P_RESO] * 64;
+    if (was_idle) {
+        sh101_reset(&v->shs, 0x2545F491u + (uint32_t)note);
+        v->shc.valid = 0;
+        if (pv[P_RESO] > 110) v->f2.ic1 += (int32_t)pv[P_RESO] * 64;
     }
     voice_pan(v, pan);
 }
 
-/* Voice allocation for 4 polyphonic voices */
+/* Voice allocation bounded by user-configurable poly_limit (4..NV) */
 static uint32_t voice_alloc(uint32_t part)
 {
-    uint32_t i, v, pick = 0, best = 0xFFFFFFFFu;
+    uint32_t i, v, pick = 0, best = 0xFFFFFFFFu, lim = engine_get_poly_limit();
     (void)part;
     /* 1. Prefer completely idle voices */
-    for (i = 0; i < NV; i++) {
-        v = (rr + i) % NV;
-        if (vc[v].ae.stage == E_IDLE) { rr = (v + 1u) % NV; return v; }
+    for (i = 0; i < lim; i++) {
+        v = (rr + i) % lim;
+        if (vc[v].ae.stage == E_IDLE) { rr = (v + 1u) % lim; return v; }
     }
     /* 2. Prefer released voices */
-    for (v = 0; v < NV; v++) {
+    for (v = 0; v < lim; v++) {
         if (!vc[v].gate && vc[v].seq < best) { best = vc[v].seq; pick = v; }
     }
     /* 3. Steal oldest active voice */
     if (best == 0xFFFFFFFFu) {
-        for (v = 0; v < NV; v++) {
+        for (v = 0; v < lim; v++) {
             if (vc[v].seq < best) { best = vc[v].seq; pick = v; }
         }
     }
-    rr = (pick + 1u) % NV;
+    rr = (pick + 1u) % lim;
     return pick;
 }
 
@@ -393,7 +487,7 @@ static void voices_release_part(uint32_t part)
 }
 
 /* Metronome Click */
-static volatile uint32_t ctl_click, ctl_count, ui_seq_count;
+S2_PUB volatile uint32_t ctl_click, ctl_count, ui_seq_count;
 static int32_t click_amp;
 static uint32_t click_ph, click_inc;
 static void click_start(uint32_t accent)
@@ -566,6 +660,7 @@ static void engine_events(void)
     if (sus_was & ~sus & 2u) ev_sustain_up(1);
     sus_was = sus;
     while (nq_r != nq_w) {
+        VIBE_ACQUIRE();
         nev_t e = nq[nq_r % NQ];
         uint32_t p = e.part && b_own;
         nq_r++;
@@ -685,6 +780,23 @@ static void block_globals(part_t *g)
     g->sub_type = pv[P_SUB_TYPE] % 3u;
     g->noise_mode = pv[P_NOISE_MODE] % 2u;
 
+    /* S2Vave OSC 2 and Cross-Mod settings */
+    {
+        int32_t o2l = (int32_t)pv[P_OSC2_LVL] + mod2_osc2_lvl;
+        int32_t rng = (int32_t)pv[P_RING_LVL] + mod2_ring;
+        int32_t fmv = (int32_t)pv[P_OSC_FM] + mod2_fm;
+        if (o2l < 0) o2l = 0; else if (o2l > 127) o2l = 127;
+        if (rng < 0) rng = 0; else if (rng > 127) rng = 127;
+        if (fmv < 0) fmv = 0; else if (fmv > 127) fmv = 127;
+        g->lvl_osc2 = o2l;
+        g->lvl_ring = rng;
+        g->fm_depth_q12 = fmv * 32;
+    }
+    g->osc2_wave = pv[P_OSC2_WAVE] % 5u;
+    g->osc2_shape = clampi((int32_t)pv[P_OSC2_SHAPE] + mod2_osc2_shp, 0, 127);
+    g->osc_sync = pv[P_OSC_SYNC] & 1u;
+    g->flt_mode = pv[P_FLT_COLOR] % 7u;
+
     g->pwm_src = pv[P_PWM_SRC];
     g->pw_base = ((uint32_t)pv[P_PWM_DEPTH] << 25) + (1u << 24);
 
@@ -694,6 +806,12 @@ static void block_globals(part_t *g)
     g->chop_ovtn = pv[P_CHOP_OVTN];
     g->chop_comb_q8 = ((uint32_t)pv[P_CHOP_COMB] + 1u) << 8;
     g->g_chop_masked = chop_calc_masked_gain(g->chop_ovtn);
+    if (g->chop_ovtn > 0) {
+        uint32_t p_idx = (g == &pt[1]) ? 1u : 0u;
+        const uint16_t *cm = seq_chop_masks(p_idx);
+        if (cm[0] != 0xFFFFu || cm[1] != 0xFFFFu || cm[2] != 0xFFFFu || cm[3] != 0xFFFFu)
+            DSP_FAR(chop_env_rebuild)(g->chop_ovtn, g->g_chop_masked, cm);
+    }
 
     /* When filter cutoff is in the bottom 25% range (cut_val < 32), the filter attenuates
      * the effective envelope depth (scaling from 75 at cut_val=0 to simulate Roland S-1 closed filter behavior).
@@ -717,14 +835,17 @@ static void block_globals(part_t *g)
     g->bend8 = (ctl_bend * pv[P_OSC_BEND] * 256) >> 13;
     g->flt_bend8 = (ctl_bend * pv[P_FLT_BEND] * 256) >> 13;
 
-    int32_t target_cut = (int32_t)CUTOFF_TAPER_WARM[pv[P_CUTOFF] & 127u];
-    g->cut_sm += (target_cut - g->cut_sm) >> 6;
-    /* Resonance: 2x calibration matching S-1 hardware resonance strength */
-    int32_t reso_scaled = (int32_t)pv[P_RESO] * 2;
-    if (reso_scaled > 127) reso_scaled = 127;
-    g->reso_sm += ((reso_scaled << 8) - g->reso_sm) >> 6;
-    g->reso_k1 = 8192 - g->reso_sm * 8400 / (127 * 256);
-    g->reso_k2 = 8192;
+    {
+        int32_t target_cut = (int32_t)CUTOFF_TAPER_WARM[pv[P_CUTOFF] & 127u];
+        g->cut_sm += (target_cut - g->cut_sm) >> 6;
+        /* Resonance: 2x calibration matching S-1 hardware resonance strength */
+        int32_t reso_scaled = (int32_t)pv[P_RESO] * 2;
+        if (reso_scaled > 127) reso_scaled = 127;
+        g->reso_sm += ((reso_scaled << 8) - g->reso_sm) >> 6;
+        int32_t reso_eff = clampi(g->reso_sm + mod2_reso_q8, 0, 127 * 256);
+        g->reso_k1 = 8192 - reso_eff * 8400 / (127 * 256);
+        g->reso_k2 = 8192;
+    }
 
     int32_t sus_raw = pv[P_SUSTAIN];
     /* Roland analog slider convex taper calibrated to S-1 (e.g. 25 -> 43) */
@@ -732,9 +853,19 @@ static void block_globals(part_t *g)
     g->sus_f = sus_adj * (ENV_ONE / 127);
     g->sus_a = sus_adj * (ENV_ONE / 127);
 
-    d = pv[P_VOLUME];
+    d = (int32_t)pv[P_VOLUME];
     /* Roland S-1 Patch Volume: quadratic audio taper matching Roland hardware */
-    g->gain_q12 = (int32_t)((d * d) >> 2);
+    {
+        int32_t gain = (int32_t)((d * d) >> 2);
+        if (mod2_amp_m15 != 0) {
+            int32_t sc = mod2_pol
+                ? (256 - ((mod2_amp_m15 * 256) >> 15))
+                : clampi(256 + ((mod2_amp_m15 * 256) >> 15), 0, 384);
+            if (sc < 0) sc = 0;
+            gain = (gain * sc) >> 8;
+        }
+        g->gain_q12 = gain;
+    }
 
     g->poly_mode = pv[P_POLY_MODE] % NPOLY_MODE;
     g->porta_mode = pv[P_PORTA_MODE] % 3u;
@@ -795,7 +926,13 @@ static void voice_block(voice_t *v, uint32_t card)
     if (ctl_vib) {
         p8 += (lfo * ctl_vib) >> 14;   /* CC 1 Mod Wheel vibrato */
     }
+    p8 += mod2_pitch8;
     v->inc = pitch_inc(p8);
+
+    /* S2Vave OSC 2 Pitch Calculation (Semitone shift + Detune) */
+    int32_t semi2_q8 = ((int32_t)pv[P_OSC2_SEMI] - 24) << 8;
+    int32_t detune2_q8 = ((int32_t)pv[P_OSC2_DETUNE] - 64) * 2;
+    v->inc2 = pitch_inc(p8 + semi2_q8 + detune2_q8 + mod2_osc2_ptc8);
 
     /* PWM / Square Wave Duty Cycle (Phase) Calculation */
     if (g->pwm_src == PWM_LFO) {
@@ -816,6 +953,15 @@ static void voice_block(voice_t *v, uint32_t card)
         uint32_t delta = (uint32_t)pv[P_PWM_DEPTH] * 0x00E80000u;
         v->pw = 0x80000000u - delta;
     }
+    if (mod2_pwm_m15) {
+        int64_t delta = (int64_t)mod2_pwm_m15 * (int64_t)0x00003800;
+        int64_t p = (mod2_pol && v->pw <= 0x40000000u)
+            ? ((int64_t)v->pw + delta)
+            : ((int64_t)v->pw - delta);
+        if (p < (1 << 26)) p = 1 << 26;
+        if (p > (int64_t)0xFFFFFFFFu - (1 << 26)) p = (int64_t)0xFFFFFFFFu - (1 << 26);
+        v->pw = (uint32_t)p;
+    }
     int32_t v_pw = VINT_PW8_WARM[card];
     v->pw += (uint32_t)v_pw; /* Natural analog pulse width variance per voice */
 
@@ -824,10 +970,15 @@ static void voice_block(voice_t *v, uint32_t card)
     int32_t env_sweep = (fenv * g->fenv_amt * env_mult) >> 15;
     cut = g->cut_sm + env_sweep
         + ((int32_t)v->note - 60) * (int32_t)g->keytrk + ((lfo * g->lfo_fd) >> 15)
-        + g->flt_bend8;
+        + g->flt_bend8 + mod2_cut_q8;
     cut = clampi(cut, 0, 136 << 8);
-    svf_coef(&v->c1, cut, g->reso_k1);
-    svf_coef(&v->c2, cut, 8192);
+    if (g->flt_mode == 6u) {
+        int32_t reso_raw = clampi((int32_t)pv[P_RESO] + mod2_reso_raw, 0, 127);
+        sh101_coef(&v->shc, cut, sh101_panel_res(reso_raw));
+    } else {
+        svf_coef(&v->c1, cut, g->reso_k1);
+        svf_coef(&v->c2, cut, 8192);
+    }
 
     /* Amplitude calculation */
     v->amp0 = v->amp1;
@@ -843,27 +994,43 @@ static void voice_block(voice_t *v, uint32_t card)
     v->amp1 = (a * g->gain_q12) >> 12;
     ui_vlevel[card] = a;
     ui_vnote[card] = v->note;
+    ui_vgate[card] = v->gate;
 }
 
-/* Program change smooth de-click ramp: 5.3ms fade-out -> swap patch at zero -> 5.3ms fade-in */
-static volatile int32_t patch_fade_q15 = 32768;
-static volatile int32_t patch_fade_step = 0;
-static volatile uint32_t patch_pending = 0xFFFFFFFFu;
-static volatile uint8_t patch_pending_valid = 0;
+/* Program change smooth de-click ramp: 5.3 ms fade out, swap the patch at exact
+   zero, then 5.3 ms fade back in. Keeps a held note from clicking when the
+   program changes (PRG +/-, DATA, MIDI program change, the editor). */
+S2_PUB volatile int32_t patch_fade_q15 = 32768;
+S2_PUB volatile int32_t patch_fade_step = 0;
+S2_PUB volatile uint32_t patch_pending = 0xFFFFFFFFu;
+S2_PUB volatile uint8_t patch_pending_valid = 0;
+S2_PUB volatile uint8_t patch_swapped = 0;
+S2_PUB volatile uint32_t patch_req = 0;         /* written ONLY by control flow */
+S2_PUB volatile uint32_t patch_ack = 0;         /* written ONLY by audio flow */
+S2_PUB volatile uint32_t patch_swap_ack = 0;    /* written ONLY by audio flow */
 static int32_t blk_fade_f0 = 32768, blk_fade_df = 0;
-static void apply_program(uint32_t n);
+#ifdef S2_SPLIT_DSP
+extern void patch_apply(uint32_t n);
+#else
+static void patch_apply(uint32_t n);          /* defined by the caller (load_program body) */
+#endif
+S2_PUB int engine_quiet(void);
 
 /* Render audio samples of one voice */
-static void voice_render(voice_t *v, int32_t *out)
+static DSP_RAM __attribute__((noinline)) void voice_render(voice_t *v, int32_t *out)
 {
     uint32_t i, inc = v->inc, pw = v->pw, d = inc >> 15;
     int32_t amp0 = v->amp0, da = v->amp1 - v->amp0, gl = v->gl, gr = v->gr;
     const part_t *g = &pt[v->part];
     int32_t l_sqr = g->lvl_sqr, l_saw = g->lvl_saw, l_sub = g->lvl_sub, l_noi = g->lvl_noi;
+    int32_t l_osc2 = g->lvl_osc2, l_ring = g->lvl_ring;
+    uint32_t osc2_wave = g->osc2_wave, osc_sync = g->osc_sync, flt_mode = g->flt_mode;
+    int32_t fm_depth = g->fm_depth_q12, osc2_shape = g->osc2_shape;
     uint32_t sub_t = g->sub_type, draw_sw = g->draw_sw, draw_mult = g->draw_mult_q8;
-    uint32_t comb_q8 = g->chop_comb_q8;
-    const int16_t *draw_table = seq_draw_table();
-    const uint16_t *chop_mask = seq_chop_masks();
+    uint32_t nmode = g->noise_mode;
+    uint32_t comb_n = g->chop_comb_q8 >> 8;   /* 1..32: ph * comb_n == the old (ph * comb_q8) >> 8 */
+    const int16_t *draw_table = seq_draw_table(v->part);
+    const uint16_t *chop_mask = seq_chop_masks(v->part);
 
     /* Noise LFO pitch modulation using smoothed noise (prevents aliasing leakage) */
     int32_t noise_pd = 0;
@@ -876,15 +1043,52 @@ static void voice_render(voice_t *v, int32_t *out)
     /* Roland S-1 1 kHz high-frequency roll-off & hardware gating for OSC CHOP */
     int chop_active = (chop_mask[0] != 0xFFFFu || chop_mask[1] != 0xFFFFu ||
                        chop_mask[2] != 0xFFFFu || chop_mask[3] != 0xFFFFu);
-    int32_t g_masked = (chop_active && g->chop_ovtn > 0) ? g->g_chop_masked : 32767;
-    if (g_masked != 32767 && inc > 87652000u) {
-        if (inc >= 107130000u) {
-            g_masked = 32767; /* 100% dry above 1.1 kHz */
-        } else {
-            /* Smooth linear crossfade from g_masked to 32767 (900 Hz to 1100 Hz) */
-            uint32_t fade = (uint32_t)(((uint64_t)(inc - 87652000u) * 32767u) / (107130000u - 87652000u));
-            g_masked += (int32_t)(((int64_t)(32767 - g_masked) * fade) >> 15);
+    int32_t g_masked = (chop_active && g->chop_ovtn > 0 && inc < 107130000u) ? g->g_chop_masked : 32767;
+    int32_t chop_fade_q8 = 0;
+    if (g_masked != 32767) {
+        if (inc > 87652000u) {
+            /* Smooth linear crossfade from chop_env to 21294 (900 Hz to 1100 Hz) in 32-bit math */
+            chop_fade_q8 = (int32_t)((((inc - 87652000u) >> 7) * 431u) >> 18);
+            if (chop_fade_q8 > 256) chop_fade_q8 = 256;
         }
+    }
+
+    /* Fast path for standard 4-osc voices (no Noise PD, DRAW, CHOP, OSC2/Ring, patch fade, or multimode/drive) */
+    if (!noise_pd && draw_sw == DSW_OFF && g_masked == 32767 && fm_depth <= 0
+        && !osc_sync && l_osc2 <= 0 && l_ring <= 0
+        && flt_mode <= 1u && blk_fade_f0 >= 32768 && blk_fade_df == 0) {
+        uint32_t inc_sub = (sub_t == SUB_1OC) ? (inc >> 1) : (inc >> 2);
+        uint32_t d_sub = inc_sub >> 15;
+        uint32_t pw_sub = (sub_t == SUB_2OA) ? 0x40000000u : 0x80000000u;
+        for (i = 0; i < CTL; i++) {
+            int32_t s_sqr, s_saw, s_sub, s_noi, mix, lp, bp, hp, y, amp;
+            if (l_sqr > 0) s_sqr = osc_step(&v->o_sqr, inc, d, pw, OSC_PLS, -65536, -1);
+            else { v->o_sqr.ph += inc; s_sqr = 0; }
+            if (l_saw > 0) s_saw = osc_step(&v->o_saw, inc, d, 0, OSC_SAW, -65536, -1);
+            else { v->o_saw.ph += inc; s_saw = 0; }
+            if (l_sub > 0) s_sub = osc_step(&v->o_sub, inc_sub, d_sub, pw_sub, OSC_PLS, -65536, -1);
+            else { v->o_sub.ph += inc_sub; s_sub = 0; }
+            if (l_noi > 0) {
+                if (nmode == NOISE_PINK) {
+                    s_noi = pink_noise_step(&v->pn, (int32_t)(xorshift(&v->noise) >> 16) - 32768);
+                } else {
+                    int32_t w = (int32_t)(xorshift(&v->noise) >> 16) - 32768;
+                    v->noise_lp += (w - v->noise_lp) >> 1;
+                    s_noi = (v->noise_lp * 180) >> 8;
+                }
+            } else {
+                s_noi = 0;
+            }
+            mix = (s_sqr * l_sqr + s_saw * l_saw + s_sub * l_sub + s_noi * l_noi) >> 7;
+            mix = clampi(mix, -65535, 65535);
+            svf_step(&v->c1, &v->f1, mix, &lp, &bp, &hp);
+            y = svf_lp(&v->c2, &v->f2, lp);
+            amp = amp0 + ((da * (int32_t)i) >> 4);
+            y = (y * amp) >> 16;
+            out[2u * i]      += (y * gl) >> 12;
+            out[2u * i + 1u] += (y * gr) >> 12;
+        }
+        return;
     }
 
     for (i = 0; i < CTL; i++) {
@@ -894,60 +1098,207 @@ static void voice_render(voice_t *v, int32_t *out)
         uint32_t inc_i = inc, d_i = d;
         if (noise_pd) {
             int32_t delta_p8 = (noise_val * noise_pd) >> 15;
-            /* Convert Q8 semitones to phase increment delta: inc * delta_p8 * ln(2) / 3072 */
-            int32_t delta_inc = (int32_t)(((int64_t)inc * delta_p8 * 3783) >> 24);
+            /* Convert Q8 semitones to phase increment delta: inc * delta_p8 * ln(2) / 3072 (32-bit exact split) */
+            int32_t m = delta_p8 * 3783;
+            int32_t m_hi = m >> 12;
+            int32_t m_lo = m - (m_hi << 12);
+            int32_t u_hi = (int32_t)(inc >> 16);
+            int32_t u_mid = (int32_t)((inc >> 4) & 0xFFFu);
+            int32_t delta_inc = (int32_t)(((uint32_t)(u_hi * m_hi)) << 4)
+                              + ((u_hi * m_lo) >> 8)
+                              + ((u_mid * m_hi) >> 8);
             int32_t inc_signed = (int32_t)inc + delta_inc;
             inc_i = (uint32_t)inc_signed;
             d_i = inc_i >> 15;
         }
 
         /* 1. Square / Pulse / DRAW */
-        if (draw_sw != DSW_OFF) {
-            v->o_sqr.ph += inc_i;
-            s_sqr = osc_draw_sample(draw_table, v->o_sqr.ph, draw_mult, draw_sw);
+        if (l_sqr > 0) {
+            if (draw_sw != DSW_OFF) {
+                v->o_sqr.ph += inc_i;
+                s_sqr = osc_draw_sample(draw_table, v->o_sqr.ph, draw_mult, draw_sw);
+            } else {
+                s_sqr = osc_step(&v->o_sqr, inc_i, d_i, pw, OSC_PLS, -65536, -1);
+            }
         } else {
-            s_sqr = osc_step(&v->o_sqr, inc_i, d_i, pw, OSC_PLS, -65536, -1);
+            v->o_sqr.ph += inc_i;
+            s_sqr = 0;
         }
 
         /* 2. Sawtooth */
-        s_saw = osc_step(&v->o_saw, inc_i, d_i, 0, OSC_SAW, -65536, -1);
+        if (l_saw > 0 || l_ring > 0 || fm_depth > 0 || osc_sync) {
+            s_saw = osc_step(&v->o_saw, inc_i, d_i, 0, OSC_SAW, -65536, -1);
+        } else {
+            v->o_saw.ph += inc_i;
+            s_saw = 0;
+        }
 
         /* 3. Sub-Oscillator: -1oc (50% sqr), -2oc (50% sqr), -2o.A (25% pulse) */
         uint32_t inc_sub = (sub_t == SUB_1OC) ? (inc_i >> 1) : (inc_i >> 2);
-        uint32_t d_sub = inc_sub >> 15;
-        uint32_t pw_sub = (sub_t == SUB_2OA) ? 0x40000000u : 0x80000000u;
-        s_sub = osc_step(&v->o_sub, inc_sub, d_sub, pw_sub, OSC_PLS, -65536, -1);
+        if (l_sub > 0) {
+            uint32_t d_sub = inc_sub >> 15;
+            uint32_t pw_sub = (sub_t == SUB_2OA) ? 0x40000000u : 0x80000000u;
+            s_sub = osc_step(&v->o_sub, inc_sub, d_sub, pw_sub, OSC_PLS, -65536, -1);
+        } else {
+            v->o_sub.ph += inc_sub;
+            s_sub = 0;
+        }
 
         /* 4. Noise (Calibrated to Roland S-1 hardware spectral character) */
-        if (g->noise_mode == NOISE_PINK) {
-            s_noi = pink_noise_step(&v->pn, (int32_t)(xorshift(&v->noise) >> 16) - 32768);
+        if (l_noi > 0) {
+            if (nmode == NOISE_PINK) {
+                s_noi = pink_noise_step(&v->pn, (int32_t)(xorshift(&v->noise) >> 16) - 32768);
+            } else {
+                int32_t w = (int32_t)(xorshift(&v->noise) >> 16) - 32768;
+                /* One-pole lowpass matching S-1 analog bandwidth (~4 kHz roll-off) */
+                v->noise_lp += (w - v->noise_lp) >> 1;
+                s_noi = (v->noise_lp * 180) >> 8;
+            }
         } else {
-            int32_t w = (int32_t)(xorshift(&v->noise) >> 16) - 32768;
-            /* One-pole lowpass matching S-1 analog bandwidth (~4 kHz roll-off) */
-            v->noise_lp += (w - v->noise_lp) >> 1;
-            s_noi = (v->noise_lp * 180) >> 8;
+            s_noi = 0;
         }
 
         /* 5. OSC CHOP Slicing (Anti-Aliased & synced to fundamental) */
         if (g_masked != 32767) {
-            s_sqr = osc_chop_sample(s_sqr, v->o_sqr.ph, chop_mask[0], comb_q8, g_masked);
-            s_saw = osc_chop_sample(s_saw, v->o_saw.ph, chop_mask[1], comb_q8, g_masked);
-            s_sub = osc_chop_sample(s_sub, v->o_saw.ph, chop_mask[2], comb_q8, g_masked);
-            s_noi = osc_chop_sample(s_noi, v->o_saw.ph, chop_mask[3], comb_q8, g_masked);
-            /* Level compensation matching S-1 CHOP gain staging (0.65x) */
-            s_sqr = (s_sqr * 21294) >> 15;
-            s_saw = (s_saw * 21294) >> 15;
-            s_sub = (s_sub * 21294) >> 15;
-            s_noi = (s_noi * 21294) >> 15;
+            uint32_t cph_sqr = v->o_sqr.ph * comb_n;
+            uint32_t cph_saw = v->o_saw.ph * comb_n;
+            if (!chop_fade_q8) {
+                if (s_sqr) s_sqr = q15_scale(s_sqr, chop_env[0][cph_sqr >> 24]);
+                if (s_saw) s_saw = q15_scale(s_saw, chop_env[1][cph_saw >> 24]);
+                if (s_sub) s_sub = q15_scale(s_sub, chop_env[2][cph_saw >> 24]);
+                if (s_noi) s_noi = q15_scale(s_noi, chop_env[3][cph_saw >> 24]);
+            } else {
+                if (s_sqr) { int32_t ce = chop_env[0][cph_sqr >> 24]; s_sqr = q15_scale(s_sqr, ce + (((21294 - ce) * chop_fade_q8) >> 8)); }
+                if (s_saw) { int32_t ce = chop_env[1][cph_saw >> 24]; s_saw = q15_scale(s_saw, ce + (((21294 - ce) * chop_fade_q8) >> 8)); }
+                if (s_sub) { int32_t ce = chop_env[2][cph_saw >> 24]; s_sub = q15_scale(s_sub, ce + (((21294 - ce) * chop_fade_q8) >> 8)); }
+                if (s_noi) { int32_t ce = chop_env[3][cph_saw >> 24]; s_noi = q15_scale(s_noi, ce + (((21294 - ce) * chop_fade_q8) >> 8)); }
+            }
         }
 
-        /* 6. Composite Voice Mixer */
-        mix = (s_sqr * l_sqr + s_saw * l_saw + s_sub * l_sub + s_noi * l_noi) >> 7;
+        /* 5b. S2Vave OSC 2 (Dual Oscillator with Hard Sync & Linear Cross-FM) */
+        int32_t s_osc2 = 0;
+        if (l_osc2 > 0 || l_ring > 0) {
+            uint32_t inc2_i = v->inc2;
+            if (fm_depth > 0) {
+                int32_t m = s_saw * fm_depth; /* index ~4 max: audible Cross-FM (32-bit split) */
+                int32_t m_hi = m >> 16;
+                int32_t m_lo = m - (m_hi << 16);
+                int32_t i_hi = (int32_t)(inc2_i >> 16);
+                int32_t i_lo = (int32_t)((inc2_i >> 1) & 0x7FFFu);
+                int32_t hh = i_hi * m_hi;
+                if (hh >= (1 << 24)) {
+                    inc2_i = 0x7FFFFFFFu;
+                } else if (hh <= -(1 << 24)) {
+                    inc2_i = 0u;
+                } else {
+                    int32_t cross = ((i_hi * m_lo) >> 9) + ((i_lo * m_hi) >> 8);
+                    if (hh >= (1 << 23)) {
+                        uint32_t a = (uint32_t)((uint32_t)hh << 6);
+                        uint32_t b = (uint32_t)((int32_t)a + cross);
+                        inc2_i = (inc2_i >= 0x7FFFFFFFu || a > 0x7FFFFFFFu - inc2_i) ? 0x7FFFFFFFu : (inc2_i + a);
+                        inc2_i = (inc2_i >= 0x7FFFFFFFu || b > 0x7FFFFFFFu - inc2_i) ? 0x7FFFFFFFu : (inc2_i + b);
+                    } else if (hh <= -(1 << 23)) {
+                        int32_t a = (int32_t)((uint32_t)hh << 6);
+                        uint32_t ua = (uint32_t)(-a);
+                        uint32_t ub = (uint32_t)(-(a + cross));
+                        inc2_i = (ua >= inc2_i) ? 0u : (inc2_i - ua);
+                        inc2_i = (ub >= inc2_i) ? 0u : (inc2_i - ub);
+                        if (inc2_i > 0x7FFFFFFFu) inc2_i = 0x7FFFFFFFu;
+                    } else {
+                        int32_t fm_mod = (int32_t)((uint32_t)hh << 7) + cross;
+                        if (fm_mod >= 0) {
+                            uint32_t uf = (uint32_t)fm_mod;
+                            inc2_i = (inc2_i >= 0x7FFFFFFFu || uf > 0x7FFFFFFFu - inc2_i) ? 0x7FFFFFFFu : (inc2_i + uf);
+                        } else {
+                            uint32_t uf = (uint32_t)(-fm_mod);
+                            inc2_i = (uf >= inc2_i) ? 0u : (inc2_i - uf);
+                            if (inc2_i > 0x7FFFFFFFu) inc2_i = 0x7FFFFFFFu;
+                        }
+                    }
+                }
+            }
+            uint32_t d2_i = inc2_i >> 15;
+            int32_t sync_t = -1;
+            if (osc_sync && (v->o_saw.ph < inc_i)) {
+                sync_t = (d_i > 0) ? (int32_t)(v->o_saw.ph / d_i) : 0;
+                if (sync_t > 32767) sync_t = 32767;
+            }
+            switch (osc2_wave) {
+                case 0: /* Sawtooth */
+                    s_osc2 = osc_step(&v->o_osc2, inc2_i, d2_i, 0, OSC_SAW, -65536, sync_t);
+                    break;
+                case 1: /* Pulse / Square */
+                    s_osc2 = osc_step(&v->o_osc2, inc2_i, d2_i, 0x80000000u, OSC_PLS, -65536, sync_t);
+                    break;
+                case 2: /* Triangle */
+                    v->o_osc2.ph += inc2_i;
+                    if (sync_t >= 0) v->o_osc2.ph = (d2_i > 0) ? d2_i * (uint32_t)sync_t : 0;
+                    {
+                        uint32_t p_tri = v->o_osc2.ph;
+                        s_osc2 = (p_tri < 0x80000000u) ?
+                                 (int32_t)(p_tri >> 15) - 32768 :
+                                 32767 - (int32_t)((p_tri - 0x80000000u) >> 15);
+                    }
+                    break;
+                case 3: /* Sine */
+                    v->o_osc2.ph += inc2_i;
+                    if (sync_t >= 0) v->o_osc2.ph = (d2_i > 0) ? d2_i * (uint32_t)sync_t : 0;
+                    s_osc2 = (int32_t)SINE_Q15[v->o_osc2.ph >> 24];
+                    break;
+                case 4: /* Continuous Morph: 0=Sine -> 32=Tri -> 64=Saw -> 96=Square -> 127=Narrow Pulse */
+                    if (osc2_shape < 32) {
+                        v->o_osc2.ph += inc2_i;
+                        if (sync_t >= 0) v->o_osc2.ph = (d2_i > 0) ? d2_i * (uint32_t)sync_t : 0;
+                        uint32_t ph = v->o_osc2.ph;
+                        int32_t s_sin = (int32_t)SINE_Q15[ph >> 24];
+                        int32_t s_tri = (ph < 0x80000000u) ?
+                                        (int32_t)(ph >> 15) - 32768 :
+                                        32767 - (int32_t)((ph - 0x80000000u) >> 15);
+                        s_osc2 = s_sin + (((s_tri - s_sin) * osc2_shape) >> 5);
+                        v->o_osc2.prev = (int32_t)(ph >> 16) - 32768;
+                    } else if (osc2_shape < 64) {
+                        int32_t s_saw2 = osc_step(&v->o_osc2, inc2_i, d2_i, 0, OSC_SAW, -65536, sync_t);
+                        uint32_t ph = v->o_osc2.ph - inc2_i;
+                        int32_t s_tri = (ph < 0x80000000u) ?
+                                        (int32_t)(ph >> 15) - 32768 :
+                                        32767 - (int32_t)((ph - 0x80000000u) >> 15);
+                        s_osc2 = s_tri + (((s_saw2 - s_tri) * (osc2_shape - 32)) >> 5);
+                    } else {
+                        int32_t a_q5 = (osc2_shape <= 96) ? (osc2_shape - 64) : 32;
+                        uint32_t pw2 = (osc2_shape <= 96) ? 0x80000000u : (0x80000000u - (uint32_t)(osc2_shape - 96) * 0x03600000u);
+                        s_osc2 = osc_morph_saw_pls(&v->o_osc2, inc2_i, d2_i, pw2, a_q5, sync_t);
+                    }
+                    break;
+            }
+        }
+
+        /* 6. Composite Voice Mixer (with OSC 2 and Ring Modulator) */
+        int32_t ring = (s_saw * s_osc2) >> 15;
+        mix = (s_sqr * l_sqr + s_saw * l_saw + s_sub * l_sub + s_noi * l_noi
+               + s_osc2 * l_osc2 + ring * l_ring) >> 7;
         mix = clampi(mix, -65535, 65535);
 
-        /* 7. Roland 4-Pole Cascaded SVF with authentic OTA resonance saturation */
-        svf_step(&v->c1, &v->f1, mix, &lp, &bp, &hp);
-        y = svf_lp(&v->c2, &v->f2, lp);
+        /* 7. Roland 4-Pole Cascaded SVF + Inter-Stage Virus Drive / Multimode / SH-101 IR3109 */
+        if (flt_mode == 6u) {
+            y = sh101_step(&v->shc, &v->shs, mix);
+        } else {
+            svf_step(&v->c1, &v->f1, mix, &lp, &bp, &hp);
+            if (flt_mode <= 1u) {
+                y = svf_lp(&v->c2, &v->f2, lp);
+            } else if (flt_mode == 2u) {
+                int32_t drv = lp + (lp >> 1) + 2048;
+                drv = softclip(drv) - 2048;
+                y = svf_lp(&v->c2, &v->f2, drv);
+            } else if (flt_mode == 3u) {
+                int32_t drv = (lp << 1) + (lp >> 1) + 4096;
+                drv = softclip(drv) - 4096;
+                y = svf_lp(&v->c2, &v->f2, drv);
+            } else if (flt_mode == 4u) {
+                y = bp;
+            } else {
+                y = hp;
+            }
+        }
 
         /* 8. Amplifier Envelope and Panning */
         amp = amp0 + ((da * (int32_t)i) >> 4);
@@ -955,7 +1306,7 @@ static void voice_render(voice_t *v, int32_t *out)
             int32_t f = blk_fade_f0 + ((blk_fade_df * (int32_t)i) >> 4);
             if (f < 0) f = 0;
             if (f > 32768) f = 32768;
-            amp = (int32_t)(((int64_t)amp * f) >> 15);
+            amp = ((amp >> 15) * f) + (((amp & 0x7FFF) * f) >> 15);
         }
         y = (y * amp) >> 16;
         out[2u * i]      += (y * gl) >> 12;
@@ -965,13 +1316,88 @@ static void voice_render(voice_t *v, int32_t *out)
 
 static int32_t bus_b[2u * HALF_FRAMES];
 
-static void engine_audio(int32_t *out, uint32_t n)
+#ifndef S2_PAR_SUBMIT
+#define S2_PAR_SUBMIT(fn, ctx) ((void)(fn), (void)(ctx), 0)
+#define S2_PAR_JOIN() 1
+#define S2_PAR_CHECK() ((void)0)
+#endif
+
+typedef struct {
+    uint8_t idx[NV];
+    uint32_t n;
+    uint32_t bus;
+    int32_t out[2u * CTL];
+    int32_t bus_b[2u * CTL];
+} s2_par_job_t;
+static s2_par_job_t s2_par_job;
+
+static DSP_RAM void s2_par_run(void *ctx)
+{
+    s2_par_job_t *j = (s2_par_job_t *)ctx;
+    uint32_t k, i;
+    for (i = 0; i < 2u * CTL; i++) { j->out[i] = 0; j->bus_b[i] = 0; }
+    for (k = 0; k < j->n; k++) {
+        uint32_t vi = j->idx[k];
+        DSP_FAR(voice_block)(&vc[vi], vi);
+        DSP_FAR(voice_render)(&vc[vi], (vc[vi].part && j->bus) ? j->bus_b : j->out);
+    }
+}
+
+/* Overload guard (M-Vsynth2 / InfeKt SY_SHED_KEEP): drop oldest releasing voice,
+ * else oldest active voice whose note has another voice or oldest overall. */
+static void voice_shed(void)
+{
+    int32_t pick = -1;
+    uint32_t best = 0xFFFFFFFFu, v, active = 0;
+    for (v = 0; v < NV; v++)
+        if (vc[v].ae.stage != E_IDLE || vc[v].gate) active++;
+    if (active <= 2u) return;
+    for (v = 0; v < NV; v++)
+        if (vc[v].ae.stage != E_IDLE && !vc[v].gate && vc[v].seq < best) { best = vc[v].seq; pick = (int32_t)v; }
+    if (pick < 0) {
+        for (v = 0; v < NV; v++)
+            if (vc[v].ae.stage != E_IDLE && vc[v].seq < best) { best = vc[v].seq; pick = (int32_t)v; }
+    }
+    if (pick >= 0) {
+        vc[pick].gate = 0;
+        vc[pick].ae.stage = E_IDLE;
+        vc[pick].ae.level = 0;
+        vc[pick].fe.stage = E_IDLE;
+        vc[pick].amp0 = vc[pick].amp1 = 0;
+        ui_vlevel[pick] = 0;
+        ui_vgate[pick] = 0;
+    }
+}
+
+/* Patch-relative Mutate (InfeKt-style): subtly vary current patch without wiping character. */
+S2_PUB void mutate_patch_params(patch_t *p, uint32_t *rng)
+{
+    static const uint8_t MP[] = {
+        P_PULSE_LVL, P_SAW_LVL, P_SUB_LVL, P_NOISE_LVL, P_PWM_DEPTH,
+        P_CUTOFF, P_RESO, P_FENV_AMT, P_FLFO_AMT, P_KEYTRK,
+        P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE,
+        P_LFO_RATE, P_LFO_PITCH, P_MOD_DEPTH, P_PORTA_TIME,
+        P_OSC2_DETUNE, P_OSC2_LVL, P_OSC_FM, P_RING_LVL,
+        P_SPREAD, P_DETUNE, P_PHASER_MIX, P_FX_AMT, P_FX_MIX,
+        P_DLY_LVL, P_DLY_FB, P_REV_LVL, P_REV_TIME, P_MOD2_AMT, P_MOD2_RATE
+    };
+    uint32_t n = (uint32_t)(sizeof MP / sizeof MP[0]);
+    for (uint32_t i = 0; i < n; i++) {
+        uint8_t idx = MP[i];
+        int32_t mx = PDEF[idx].max;
+        int32_t span = (mx * 16) / 100;
+        if (span < 2) span = 2;
+        int32_t delta = (int32_t)(xorshift(rng) % (uint32_t)(span * 2 + 1)) - span;
+        p->v[idx] = (uint8_t)clampi((int32_t)p->v[idx] + delta, 0, mx);
+    }
+}
+
+S2_PUB void engine_audio(int32_t *out, uint32_t n)
 {
     uint32_t b, v, i, was_own = b_own, dry, bus = b_own;
     static int32_t sc_prev;
     static uint32_t sc_i, sc_sub;
 
-    fx_block(&live, ctl_ext_quarter ? ctl_ext_quarter : 60u * FS / clampi(ctl_tempo, 40, 240));
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
 
     for (v = 0; v < NV; v++)
@@ -996,34 +1422,51 @@ static void engine_audio(int32_t *out, uint32_t n)
         was_own = b_own;
         lfo_tick(&pt[0]);
         if (b_own) lfo_tick(&pt[1]);
+        mod2_tick(&live);
         block_globals(&pt[0]);
         if (b_own) block_globals(&pt[1]);
 
-        /* Update program change fade ramp */
+        /* Program change fade: step it, swap at zero, then ramp back up */
+        if (patch_req != patch_ack && patch_fade_step >= 0) {
+            if (engine_quiet()) {
+                VIBE_ACQUIRE();
+                patch_apply(patch_pending);
+                patch_ack = patch_req;
+                VIBE_RELEASE();
+                patch_swap_ack++;
+            } else {
+                patch_fade_step = -2048;
+            }
+        }
         int32_t f0 = patch_fade_q15;
         if (patch_fade_step < 0) {
             patch_fade_q15 += patch_fade_step;
             if (patch_fade_q15 <= 0) {
                 patch_fade_q15 = 0;
                 f0 = 0;
-                if (patch_pending_valid) {
-                    apply_program(patch_pending);
-                    patch_pending_valid = 0;
-                    for (uint32_t v_idx = 0; v_idx < NV; v_idx++) {
-                        if (vc[v_idx].gate) {
-                            vc[v_idx].ae.stage = E_ATT;
-                            vc[v_idx].fe.stage = E_ATT;
-                            vc[v_idx].ae.level = 0;
-                            vc[v_idx].fe.level = 0;
-                            vc[v_idx].amp0 = 0;
-                            vc[v_idx].amp1 = 0;
+                if (patch_pending_valid || patch_req != patch_ack) {
+                    VIBE_ACQUIRE();
+                    patch_apply(patch_pending);
+                    if (patch_pending_valid) patch_pending_valid = 0;
+                    if (patch_req != patch_ack) patch_ack = patch_req;
+                    VIBE_RELEASE();
+                    patch_swapped = 1;
+                    patch_swap_ack++;
+                    for (v = 0; v < NV; v++) {
+                        if (vc[v].gate) {
+                            vc[v].ae.stage = E_ATT;
+                            vc[v].fe.stage = E_ATT;
+                            vc[v].ae.level = 0;
+                            vc[v].fe.level = 0;
+                            vc[v].amp0 = 0;
+                            vc[v].amp1 = 0;
                         } else {
-                            vc[v_idx].ae.stage = E_IDLE;
-                            vc[v_idx].amp0 = vc[v_idx].amp1 = 0;
+                            vc[v].ae.stage = E_IDLE;
+                            vc[v].amp0 = vc[v].amp1 = 0;
                         }
                     }
                 }
-                patch_fade_step = 2048; /* Fade back up over 16 blocks (5.3ms) */
+                patch_fade_step = 2048;
             }
         } else if (patch_fade_step > 0) {
             patch_fade_q15 += patch_fade_step;
@@ -1035,9 +1478,14 @@ static void engine_audio(int32_t *out, uint32_t n)
         blk_fade_f0 = f0;
         blk_fade_df = patch_fade_q15 - f0;
 
+        uint8_t own[NV];
+        uint32_t no = 0, act = 0;
+        s2_par_job.n = 0;
+        s2_par_job.bus = bus;
+        S2_PAR_CHECK();
         for (v = 0; v < NV; v++) {
             if (vc[v].ae.stage == E_IDLE && !vc[v].gate) {
-                if (ui_vlevel[v]) { ui_vlevel[v] = 0; vc[v].amp0 = vc[v].amp1 = 0; }
+                if (ui_vlevel[v]) { ui_vlevel[v] = 0; ui_vgate[v] = 0; vc[v].amp0 = vc[v].amp1 = 0; }
                 /* Free-running oscillator phase advance */
                 uint32_t step = vc[v].inc * CTL;
                 vc[v].o_sqr.ph += step;
@@ -1046,8 +1494,26 @@ static void engine_audio(int32_t *out, uint32_t n)
                 vc[v].o_sub.ph += step_sub;
                 continue;
             }
-            voice_block(&vc[v], v);
-            voice_render(&vc[v], (vc[v].part && bus ? bus_b : out) + 2u * b);
+            if (act++ & 1u) s2_par_job.idx[s2_par_job.n++] = (uint8_t)v;
+            else own[no++] = (uint8_t)v;
+        }
+        int par = s2_par_job.n ? S2_PAR_SUBMIT(s2_par_run, &s2_par_job) : 0;
+        for (uint32_t k = 0; k < no; k++) {
+            uint32_t vi = own[k];
+            voice_block(&vc[vi], vi);
+            DSP_FAR(voice_render)(&vc[vi], (vc[vi].part && bus ? bus_b : out) + 2u * b);
+        }
+        if (!par) {
+            for (uint32_t k = 0; k < s2_par_job.n; k++) {
+                uint32_t vi = s2_par_job.idx[k];
+                voice_block(&vc[vi], vi);
+                DSP_FAR(voice_render)(&vc[vi], (vc[vi].part && bus ? bus_b : out) + 2u * b);
+            }
+        } else if (S2_PAR_JOIN()) {
+            for (i = 0; i < 2u * CTL; i++) {
+                out[2u * b + i] += s2_par_job.out[i];
+                if (bus) bus_b[2u * b + i] += s2_par_job.bus_b[i];
+            }
         }
     }
 
@@ -1058,10 +1524,18 @@ static void engine_audio(int32_t *out, uint32_t n)
         bus_b[i] = d;
     }
 
-    /* Output Stage with soft saturation */
+    /* Output Stage with soft saturation + 20 Hz sample-rate-invariant DC blocker */
+    int32_t dc_k = (int32_t)(4117749u / FS);
     for (i = 0; i < n; i++) {
         int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
         int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);
+        int32_t dl = (l << 8) - dc_l, dr = (r << 8) - dc_r;
+        int32_t sl = (dl * dc_k) >> 15, sr = (dr * dc_k) >> 15;
+        if (!sl && dl) sl = dl > 0 ? 1 : -1;
+        if (!sr && dr) sr = dr > 0 ? 1 : -1;
+        dc_l += sl; dc_r += sr;
+        l = sat16(l - (dc_l >> 8));
+        r = sat16(r - (dc_r >> 8));
         int32_t m = (l + r) >> 1;
         out[2u * i] = l;
         out[2u * i + 1u] = r;
@@ -1076,7 +1550,8 @@ static void engine_audio(int32_t *out, uint32_t n)
         sc_prev = m;
     }
 
-    fx_process(out, n);
+    fx_block(&live, ctl_ext_quarter ? ctl_ext_quarter : 60u * FS / clampi(ctl_tempo, 40, 240));
+    DSP_FAR(fx_process)(out, n);
 
     if (dry) {
         for (i = 0; i < 2u * n; i++)
@@ -1093,17 +1568,24 @@ static void engine_audio(int32_t *out, uint32_t n)
         click_amp -= (click_amp >> 8) + 1;
         if (click_amp < 64) click_amp = 0;
     }
+
+    /* Transparent 16-sample lookahead output limiter (zero-multiply below 0.97 FS) */
+    for (b = 0; b + OBV_LIM_N <= n; b += OBV_LIM_N)
+        obv_lim_block(&eng_lim, out + 2u * b);
 }
 
-static int engine_quiet(void)
+S2_PUB int engine_quiet(void)
 {
     for (uint32_t v = 0; v < NV; v++)
         if (vc[v].ae.stage != E_IDLE || vc[v].gate) return 0;
     return nq_r == nq_w;
 }
 
-static void engine_init(void)
+S2_PUB void engine_init(void)
 {
+    sh101_init();
+    obv_lim_init(&eng_lim);
+    dc_l = dc_r = 0;
     for (uint32_t v = 0; v < NV; v++) {
         vc[v].noise = 0x12345678u * (v + 1u) + 0x9E3779B9u;
         uint32_t ph = xorshift(&vc[v].noise) + v * 0x40000000u;
@@ -1114,6 +1596,9 @@ static void engine_init(void)
         vc[v].inc = pitch_inc((60 + (int32_t)v * 3) << 8);
         vc[v].pn.b0 = vc[v].pn.b1 = vc[v].pn.b2 = 0;
         vc[v].gl = vc[v].gr = 2896;
+        sh101_reset(&vc[v].shs, 0x2545F491u + v);
+        vc[v].shc.valid = 0;
+        ui_vgate[v] = 0;
     }
     pt[0].lfo_rnd_a = xorshift(&rnd_state);
     pt[0].lfo_rnd_b = xorshift(&rnd_state);

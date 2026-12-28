@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Copyright (C) 2026 Andrew GG — Roland S-1 parity engine */
+/* Copyright (C) 2026 Andrew GG â€” Roland S-1 parity engine */
 /* S1Vave (Roland S-1 Clone) Parameter Table and Page Definitions.
  * Aligned with Roland AIRA Compact S-1 specifications (System v1.02)
  * and mapped 1:1 to MIDI Control Changes. */
@@ -42,7 +42,7 @@ enum {
     P_KEYTRK,           /* Filter Keyboard Follow: 0..127 (0..100%) [CC 26] */
     P_FLT_BEND,         /* Filter Bend Sensitivity: 0..127 [CC 27] */
     P_FLT_COLOR,        /* Filter Character: 0=S-1 Clean, 1=Warm Midnight [CC 108] */
-    P_TONE,             /* Overall Tone Tilt: 0..127 (-64..+63) [CC 109] */
+    P_OSC2_SHAPE,       /* OSC 2 Morph Shape: 0=Sine..32=Tri..64=Saw..96=Sqr..127=Pulse [CC 109] (reuses unused P_TONE slot) */
     P_WARMTH,           /* Analog Warmth / Bass Retention: 0..127 [CC 110] */
 
     /* 20..25: ENVELOPE (ENV Pages 1 & 2) */
@@ -98,33 +98,55 @@ enum {
     P_CHORD_KS3,        /* Chord Voice 3 Shift: 0..24 (-12..+12) [CC 86] */
     P_CHORD_KS4,        /* Chord Voice 4 Shift: 0..24 (-12..+12) [CC 87] */
 
-    /* 59..64: ADV - stereo, phaser & the lo-fi/distortion slot (SEL button pages) */
+    /* 59..65: S2Vave OSC 2 & CROSS-MODULATION (Dual Oscillator Engine) */
+    P_OSC2_WAVE,        /* OSC 2 Waveform: 0=Saw, 1=Pulse, 2=Tri, 3=Sine [CC 33] */
+    P_OSC2_SEMI,        /* OSC 2 Semitone: 0..48 (-24..+24, 24=0) [CC 34] */
+    P_OSC2_DETUNE,      /* OSC 2 Fine Detune: 0..127 (-50..+50 cents, 64=0) [CC 35] */
+    P_OSC2_LVL,         /* OSC 2 Level: 0..127 (default 0 = OFF) [CC 36] */
+    P_OSC_SYNC,         /* Hard Sync (OSC 1 resets OSC 2): 0=OFF, 1=ON [CC 37] */
+    P_OSC_FM,           /* Linear Cross-FM Depth (OSC 1 -> OSC 2): 0..127 [CC 39] */
+    P_RING_LVL,         /* Ring Modulation Level (OSC 1 x OSC 2): 0..127 [CC 40] */
+
+    /* 66..77: ADV - stereo, the shared slot (reducer / distortion) & the phaser (SEL pages) */
     P_SPREAD,           /* Stereo Spread: 0..100 (0 = mono) [CC 41] */
     P_DETUNE,           /* Stereo Detune: 0..50 cents (extra on top of the stock S-1 unison) [CC 42] */
-    P_PHASER_MIX,       /* Phaser Mix: 0..100 (0 = off); sweep follows the LFO rate [CC 43] */
-    P_FX_MODE,          /* FX Slot Mode: 0=Rate Reduce, 1=Distortion [CC 45] */
+    P_FX_MODE,          /* Slot Selector: 0=Rate Reducer, 1=Distortion [CC 45] */
     P_FX_AMT,           /* Slot Amount (shared): 0..100 (0 = off) [CC 46] */
     P_FX_MIX,           /* Slot Mix (shared): 0..100 (dry..wet) [CC 47] */
+    P_PHASER_MIX,       /* Phaser Mix: 0..100 (0 = off) [CC 43] */
+    P_PHASER_RATE,      /* Phaser LFO Rate: 0..127 [CC 44] */
+    P_PHASER_MOD,       /* Phaser Sweep Mod: 0..100 (how wide the LFO sweeps) [CC 48] */
+    P_PHASER_FB,        /* Phaser Feedback: 0..100 (resonant peaks) [CC 49] */
+    P_PHASER_FREQ,      /* Phaser Centre Freq: 0..100 (where the notches sweep around) [CC 50] */
+    P_PHASER_SPREAD,    /* Phaser Spread: 0..100 (notch spacing) [CC 51] */
+    P_PHASER_STAGE,     /* Phaser Stages: 2/4/6/8 notches [CC 52] */
+    P_PHASER_TYPE,      /* Phaser Type preset: 0=CUST (raw shape), 1..7 classic voicings [CC 53] */
+    P_MOD2_TGT,         /* Mod LFO target: 0=OFF, 1..7 a routed destination [CC 54] */
+    P_MOD2_AMT,         /* Mod LFO amount: 0..100 (depth at the target) [CC 55] */
+    P_MOD2_POL,         /* Mod LFO polarity: 0=bipolar +-amt, 1=unipolar 0..amt [CC 56] */
+    P_MOD2_WAVE,        /* Mod LFO waveform: saw..noise [CC 57] */
+    P_MOD2_RATE,        /* Mod LFO rate: 0..127 (its own speed) [CC 58] */
 
-    NPARAM              /* 65 total parameters */
+    NPARAM              /* 84 total parameters */
 };
+#define P_TONE P_OSC2_SHAPE
 
-#define PATCH_NAME 10u
-#define PATCH_BYTES 80u                         /* NPARAM values, the name at NPARAM, the rest spare */
-#if NPARAM + PATCH_NAME > PATCH_BYTES
-#error "the patch outgrew PATCH_BYTES"
-#endif
+#define PATCH_NAME 9u    /* 87 values + 9 = 96: the patch is exactly full */
+#define PATCH_BYTES 96u                         /* NPARAM values, the name at NPARAM, the rest spare (33/sector x 3) */
+/* NPARAM is an enum, so #if would read it as 0 and never fire: use the compiler */
+_Static_assert(NPARAM + PATCH_NAME <= PATCH_BYTES, "the patch outgrew PATCH_BYTES");
 
-#define NPROG 99u                               /* 1-64 factory sounds, 65-99 INIT; user saves over them */
-#define NFACT 64u
+#define NPROG 128u                              /* 8 banks x 16: 1-95 factory (1-01..6-15), 96-128 INIT; user saves over them */
+#define NFACT 95u
 
 /* Display and Value Kinds */
 enum {
     K_NUM, K_BIP, K_ONOFF, K_RANGE, K_SUBTYPE, K_NOISEM, K_PWMS,
     K_DRAWSW, K_MULT, K_OVTN, K_COMB, K_ENVTRG, K_AMP, K_LFOWAVE,
     K_RISERM, K_CHOM, K_REVM, K_PMODE, K_PORTAM, K_CUT, K_MS, K_HZ, K_PCT, K_SEMI,
-    K_DDIV, K_FLTCOL,
-    K_FXMODE
+    K_DDIV, K_FLTCOL, K_DLYM,
+    K_OSC2WAVE, K_SEMI2, K_CENT,
+    K_FXMODE, K_STAGEN, K_PHRTYPE, K_MOD2TGT, K_MOD2POL
 };
 
 /* Named constants for parameters */
@@ -179,8 +201,8 @@ static const pdef_t PDEF[NPARAM] = {
     [P_FLFO_AMT]    = {"FLT LFO", 127, 0,           K_NUM,     25},
     [P_KEYTRK]      = {"KEY TRK", 127, 64,          K_PCT,     26},
     [P_FLT_BEND]    = {"FLT BND", 24,  2,           K_NUM,     27},
-    [P_FLT_COLOR]   = {"FLT COL", 1,   0,           K_FLTCOL,  108},
-    [P_TONE]        = {"TONE",    127, 64,          K_BIP,     109},
+    [P_FLT_COLOR]   = {"FLT COL", 6,   0,           K_FLTCOL,  108},
+    [P_OSC2_SHAPE]  = {"O2 SHP",  127, 64,          K_NUM,     109},
     [P_WARMTH]      = {"WARMTH",  127, 64,          K_PCT,     110},
 
     /* ENVELOPE */
@@ -211,13 +233,13 @@ static const pdef_t PDEF[NPARAM] = {
     [P_DLY_LVL]     = {"DLY LVL", 127, 0,           K_NUM,     92},
     [P_DLY_TIME]    = {"DLY TIM", 127, 14,          K_DDIV,    90},
     [P_DLY_FB]      = {"DLY FB",  127, 50,          K_NUM,     0},
-    [P_DLY_SYNC]    = {"DLY SYN", 1,   1,           K_ONOFF,   0},
+    [P_DLY_SYNC]    = {"DLY MOD", 3,   1,           K_DLYM,    0},
 
     /* REVERB & CHORUS */
     [P_REV_LVL]     = {"REV LVL", 127, 0,           K_NUM,     91},
     [P_REV_TIME]    = {"REV TIM", 127, 100,         K_NUM,     89},
     [P_REV_TYPE]    = {"REV TYP", 6,   REV_SPRING,  K_REVM,    0},
-    [P_REV_PRE]     = {"PRE-DLY", 100, 20,          K_MS,      0},
+    [P_REV_PRE]     = {"PRE-DLY", 108, 20,          K_MS,      0},
     [P_CHO_MODE]    = {"CHORUS",  4,   CHO_OFF,     K_CHOM,    93},
 
     /* VOICE & GLOBAL */
@@ -232,17 +254,38 @@ static const pdef_t PDEF[NPARAM] = {
     [P_CHORD_SW2]   = {"V2 SW",   1,   1,           K_ONOFF,   81},
     [P_CHORD_SW3]   = {"V3 SW",   1,   1,           K_ONOFF,   82},
     [P_CHORD_SW4]   = {"V4 SW",   1,   1,           K_ONOFF,   83},
-    [P_CHORD_KS2]   = {"V2 SHFT", 24,  12,          K_SEMI,    85},
-    [P_CHORD_KS3]   = {"V3 SHFT", 24,  12,          K_SEMI,    86},
-    [P_CHORD_KS4]   = {"V4 SHFT", 24,  12,          K_SEMI,    87},
+    [P_CHORD_KS2]   = {"V2 ST",   24,  12,          K_SEMI,    85},
+    [P_CHORD_KS3]   = {"V3 ST",   24,  12,          K_SEMI,    86},
+    [P_CHORD_KS4]   = {"V4 ST",   24,  12,          K_SEMI,    87},
 
-    /* ADV: stereo, phaser & the lo-fi/distortion slot (defaults = 0: stock S-1 behaviour) */
-    [P_SPREAD]      = {"SPREAD",  100, 0,           K_NUM,     41},
-    [P_DETUNE]      = {"DETUNE",  50,  0,           K_NUM,     42},
-    [P_PHASER_MIX]  = {"PHR MIX", 100, 0,           K_NUM,     0},
-    [P_FX_MODE]     = {"FX MODE", 1,   0,           K_FXMODE,  45},
-    [P_FX_AMT]      = {"FX AMT",  100, 0,           K_NUM,     46},
-    [P_FX_MIX]      = {"FX MIX",  100, 50,          K_NUM,     47},
+    /* S2Vave OSC 2 & CROSS-MOD (defaults = 0 for 100% S1Vave stock compatibility) */
+    [P_OSC2_WAVE]   = {"O2 WAVE", 4,   0,           K_OSC2WAVE,33},
+    [P_OSC2_SEMI]   = {"O2 SEMI", 48,  24,          K_SEMI2,   34},
+    [P_OSC2_DETUNE] = {"O2 DETN", 127, 64,          K_CENT,    35},
+    [P_OSC2_LVL]    = {"O2 LVL",  127, 0,           K_NUM,     36},
+    [P_OSC_SYNC]    = {"SYNC",    1,   0,           K_ONOFF,   37},
+    [P_OSC_FM]      = {"FM DPTH", 127, 0,           K_NUM,     39},
+    [P_RING_LVL]    = {"RINGMOD", 127, 0,           K_NUM,     40},
+
+    /* ADV: stereo, the shared slot & the phaser (defaults = 0: stock S-1 behaviour) */
+    [P_SPREAD]        = {"SPREAD",   100, 0,  K_NUM,    41},
+    [P_DETUNE]        = {"DETUNE",   50,  0,  K_NUM,    42},
+    [P_FX_MODE]       = {"FX MODE",  1,   0,  K_FXMODE, 45},
+    [P_FX_AMT]        = {"FX AMT",   100, 0,  K_NUM,    46},
+    [P_FX_MIX]        = {"FX MIX",   100, 50, K_NUM,    47},
+    [P_PHASER_MIX]    = {"PHR MIX",  100, 0,  K_NUM,    43},
+    [P_PHASER_RATE]   = {"PHR SPD",  127, 48, K_NUM,    44},
+    [P_PHASER_MOD]    = {"PHR MOD",  100, 100, K_NUM,    48},
+    [P_PHASER_FB]     = {"PHR FB",   100, 50,  K_NUM,    49},
+    [P_PHASER_FREQ]   = {"PHR FRQ",  100, 50,  K_NUM,    50},
+    [P_PHASER_SPREAD] = {"PHR SPR",  100, 40,  K_NUM,    51},
+    [P_PHASER_STAGE]  = {"PHR STG",  3,   3,   K_STAGEN, 52},
+    [P_PHASER_TYPE]   = {"PHR TYP",  7,   1,   K_PHRTYPE, 53},
+    [P_MOD2_TGT]      = {"L2 TGT",   16,  0,   K_MOD2TGT, 54},
+    [P_MOD2_AMT]      = {"L2 AMT",   100, 0,   K_NUM,     55},
+    [P_MOD2_POL]      = {"L2 POL",   1,   0,   K_MOD2POL, 56},
+    [P_MOD2_WAVE]     = {"L2 WAV",   5,   2,   K_LFOWAVE, 57},
+    [P_MOD2_RATE]     = {"L2 RTE",   127, 48,  K_HZ,      58},
 };
 
 static const char *const RANGE_NAME[6] = {"64'", "32'", "16'", "8'", "4'", "2'"};
@@ -256,10 +299,38 @@ static const char *const LFOWAVE_NAME[6] = {"SAW", "IN.SAW", "TRI", "SQR", "RND"
 static const char *const RISER_NAME[4] = {"OFF", "SYNC", "QUIV", "QV.PAN"};
 static const char *const CHORUS_NAME[5] = {"OFF", "TYPE 1", "TYPE 2", "TYPE 3", "TYPE 4"};
 static const char *const REVERB_NAME[7] = {"AMB", "ROOM", "HALL 1", "HALL 2", "PLATE", "SPRING", "MOD"};
+static const char *const DLYM_NAME[5] = {"FREE", "SYNC", "PP FRE", "PP SYN", 0};
 static const char *const POLY_NAME[NPOLY_MODE] = {"MONO", "UNISON", "POLY", "CHORD"};
 static const char *const PORTA_NAME[3] = {"OFF", "ON", "AUTO"};
-static const char *const FLTCOL_NAME[2] = {"S-1", "WARM"};
+static const char *const FLTCOL_NAME[8] = {"S-1", "WARM", "V-DRV", "V-SAT", "BP 12", "HP 12", "SH101", 0};
+static const char *const REV_PRE_SYNC_NAME[8] = {"1/64", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8D", "1/4"};
+static const uint8_t REV_PRE_SYNC_NUM[8] = {1, 1, 1, 1, 1, 1, 3, 1};
+static const uint8_t REV_PRE_SYNC_DEN[8] = {16, 8, 6, 4, 3, 2, 4, 1};
 static const char *const FXMODE_NAME[2] = {"REDUCE", "DIST"};
+static const char *const STAGEN_NAME[4] = {"2", "4", "6", "8"};
+
+/* PHR TYPE: classic phaser voicings (Viper manual 8.4 semantics: Stage = notch count,
+ * Spread = notch bandwidth, FB = resonant peaks, Freq = sweep centre).
+ * Each preset = {stage 0..3 -> 2/4/6/8, fb 0..100, spread 0..100, freq 0..100};
+ * CUST (0) reads the raw PHR STG/FB/SPRD/FRQ params. Mix, Rate & Mod stay live knobs. */
+static const char *const PHRTYPE_NAME[9] = {"CUST", "P-45", "P-90", "STONE", "P-100", "BI-PH", "VIRS", "DEEP", 0};
+
+/* MOD LFO target: the main LFO routed to one destination at block rate */
+static const char *const MOD2TGT_NAME[18] = {
+    "OFF", "FX AMT", "FX MIX", "CUTOFF", "RESO", "PHR MX", "DLY LV", "REV LV",
+    "PITCH", "O2 PTC", "O2 LVL", "OSC FM", "RING", "PWM", "AMP", "PHR FQ", "O2 SHP", 0
+};
+static const char *const MOD2POL_NAME[2] = {"BIP", "UNI"};
+static const uint8_t PHR_PRESET[8][4] = {
+    {3, 50, 40, 50},    /* CUST:  fallback shape (unused, raw params win) */
+    {0, 15, 12, 52},    /* P-45:  2-stage gentle swirl (MXR Phase 45) */
+    {1, 35, 22, 50},    /* P-90:  4-stage classic swoosh (MXR Phase 90) */
+    {2, 25, 35, 55},    /* STONE: 6-stage wide sweep (EHX Small Stone) */
+    {1, 30, 45, 45},    /* P-100: 4-stage deep (MXR Phase 100) */
+    {3, 20, 65, 42},    /* BI-PH: 8-stage spaced notches (Mu-Tron Bi-Phase) */
+    {3, 60, 40, 50},    /* VIRS:  8-stage resonant peaks (Access Virus) */
+    {3, 85, 22, 38},    /* DEEP:  8-stage heavy feedback jet */
+};
 
 /* Roland S-1 LFO Tempo Sync 31 Note Divisions */
 static const char *const LFO_SYNC_NAME[31] = {
@@ -303,65 +374,76 @@ static const uint8_t DDIV_DEN[NDDIV] = {32, 24, 64, 16, 12, 32, 8, 6, 16, 4, 3, 
 typedef struct { const char *title; int8_t p[4]; } page_t;
 
 enum {
-    PG_PERFORM,     /* HOME Button: Filter Cutoff, Reso, Env Depth, Porta Time */
+    /* HOME Button Pages (1..2) */
+    PG_PERFORM,     /* Cutoff, Reso, Env Amt, Porta Time */
+    PG_FILTER,      /* Filter Model, Filter LFO, Key Follow, Env Amt */
 
     /* EDIT Button Pages (1..6) */
     PG_OSC_CORE,    /* Range, Square Level, Saw Level, Sub Level */
-    PG_OSC_PWM,     /* PWM Depth, PWM Source, Square Level, LFO Rate */
+    PG_OSC2,        /* OSC 2 Wave, Semi, Detune, Level */
+    PG_OSC_MOD,     /* Sync, Cross-FM, Ring Mod, PW/Duty (OSC2 Morph shape) */
     PG_OSC_SUB,     /* Sub Type, Noise Level, Noise Mode, Fine Tune */
     PG_OSC_DRAW,    /* Draw Switch, Multiply, Step, Amplitude */
-    PG_OSC_CHOP,    /* Chop Overtone, Comb, -1, -1 */
-    PG_FILTER,      /* Cutoff, Reso, Filter LFO, Key Follow */
+    PG_OSC_CHOP,    /* Chop Overtone, Comb, Target, Mask */
 
     /* ENV Button Pages (1..2) */
     PG_ADSR,        /* Attack, Decay, Sustain, Release */
     PG_ENV_MOD,     /* Env Trig Mode, Amp Mode, PWM Source, PWM Depth */
 
-    /* LFO Button Pages (1..2) */
+    /* LFO Button Pages (1..3) */
     PG_LFO,         /* Rate, Waveform, LFO Sync, LFO Mode */
-    PG_LFO_MOD,     /* Pitch Depth, Filter LFO Depth, Mod Depth, Key Trigger */
+    PG_LFO_MOD,     /* Pitch Depth, Filter LFO Depth, L2 Polarity, Key Trigger */
+    PG_LFO2,        /* LFO 2 (MOD 2): Rate, Waveform, Target, Amount */
 
     /* FX Button Pages (1..3) */
     PG_FX_MIX,      /* FX Mix: Chorus Mode, Delay Level, Reverb Level, Delay Time */
     PG_DELAY,       /* Delay Level, Delay Time, Feedback, Sync */
     PG_REVERB,      /* Reverb Level, Reverb Time, Reverb Type, Chorus Mode */
 
-    /* GLO Button Pages (1..2) */
+    /* GLO Button Pages (1..4) */
     PG_VOICE,       /* Poly Mode, Porta Mode, Transpose, Volume */
-    PG_GLOBAL,      /* Tempo, MIDI Ch, Master Prob, Pattern Scale (drawn by hand) */
+    PG_CHORD,       /* Voicing, Chord V2/V3/V4 (drawn by hand) */
+    PG_GLOBAL,      /* Tempo, MIDI Ch, Click, HQ Mode (drawn by hand) */
+    PG_SYS_BT,      /* BT MIDI, Poly Lim, USB Audio, FW Ver (drawn by hand) */
 
     PG_ARP,         /* Arpeggiator Page: Mode, Hold, Type, Rate */
     PG_ARP_CFG,     /* Arpeggiator Config: Note Priority */
     PG_SEQ,         /* Sequencer view (drawn by hand) */
 
-    /* SEL Button Pages (1..2): the advanced controls */
-    PG_ADV1,        /* Spread, Detune, -1, -1 */
-    PG_ADV2,        /* FX Mode, FX Amount, FX Mix, -1 */
+    /* SEL Button Pages (1..3): the advanced controls */
+    PG_ADV1,        /* Stereo Spread, Detune */
+    PG_ADV2,        /* FX Mode, FX Amount, FX Mix */
+    PG_ADV3,        /* Phaser Type & Mix (shape/rate/mod: VST + MIDI only) */
     NPAGE
 };
 
 static const page_t PAGE[NPAGE] = {
     [PG_PERFORM]    = {"PERFORM",   {P_CUTOFF, P_RESO, P_FENV_AMT, P_PORTA_TIME}},
+    [PG_FILTER]     = {"FILTER",    {P_FLT_COLOR, P_FLFO_AMT, P_KEYTRK, P_FENV_AMT}},
     [PG_OSC_CORE]   = {"OSC CORE",  {P_RANGE, P_PULSE_LVL, P_SAW_LVL, P_SUB_LVL}},
-    [PG_OSC_PWM]    = {"OSC PWM",   {P_PWM_DEPTH, P_PWM_SRC, P_PULSE_LVL, P_LFO_RATE}},
+    [PG_OSC2]       = {"OSC 2",     {P_OSC2_WAVE, P_OSC2_SEMI, P_OSC2_DETUNE, P_OSC2_LVL}},
+    [PG_OSC_MOD]    = {"OSC MOD",   {P_OSC_SYNC, P_OSC_FM, P_RING_LVL, P_OSC2_SHAPE}},
     [PG_OSC_SUB]    = {"SUB/NOISE", {P_SUB_TYPE, P_NOISE_LVL, P_NOISE_MODE, P_FINE_TUNE}},
     [PG_OSC_DRAW]   = {"OSC DRAW",  {P_DRAW_SW, P_DRAW_MULT, -1, -1}},
     [PG_OSC_CHOP]   = {"OSC CHOP",  {P_CHOP_OVTN, P_CHOP_COMB, -1, -1}},
-    [PG_FILTER]     = {"FILTER",    {P_CUTOFF, P_RESO, P_FLFO_AMT, P_KEYTRK}},
     [PG_ADSR]       = {"ENVELOPE",  {P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE}},
     [PG_ENV_MOD]    = {"ENV / PWM", {P_ENV_TRG, P_AMP_MODE, P_PWM_SRC, P_PWM_DEPTH}},
     [PG_LFO]        = {"LFO",       {P_LFO_RATE, P_LFO_WAVE, P_LFO_SYNC, P_LFO_MODE}},
-    [PG_LFO_MOD]    = {"LFO MOD",   {P_LFO_PITCH, P_FLFO_AMT, P_PWM_DEPTH, P_LFO_TRIG}},
+    [PG_LFO_MOD]    = {"LFO MOD",   {P_LFO_PITCH, P_FLFO_AMT, P_MOD2_POL, P_LFO_TRIG}},
+    [PG_LFO2]       = {"LFO 2",     {P_MOD2_RATE, P_MOD2_WAVE, P_MOD2_TGT, P_MOD2_AMT}},
     [PG_FX_MIX]     = {"FX MIX",    {P_CHO_MODE, P_DLY_LVL, P_REV_LVL, P_DLY_TIME}},
     [PG_DELAY]      = {"DELAY",     {P_DLY_LVL, P_DLY_TIME, P_DLY_FB, P_DLY_SYNC}},
     [PG_REVERB]     = {"REVERB",    {P_REV_LVL, P_REV_TIME, P_REV_TYPE, P_REV_PRE}},
     [PG_VOICE]      = {"VOICE",     {P_POLY_MODE, P_PORTA_MODE, P_TRANSPOSE, P_VOLUME}},
+    [PG_CHORD]      = {"CHORD",     {P_POLY_MODE, -1, -1, -1}},
     [PG_GLOBAL]     = {"GLOBAL",    {-1, -1, -1, -1}},
+    [PG_SYS_BT]     = {"SYSTEM",    {-1, -1, -1, -1}},
     [PG_ARP]        = {"ARPEGGIO",  {-1, -1, -1, -1}},
     [PG_ARP_CFG]    = {"ARP CONFIG",{-1, -1, -1, -1}},
     [PG_SEQ]        = {"SEQUENCER", {-1, -1, -1, -1}},
     [PG_ADV1]       = {"STEREO",    {P_SPREAD, P_DETUNE, -1, -1}},
-    [PG_ADV2]       = {"LOFI/ECO",  {P_FX_MODE, P_FX_AMT, P_FX_MIX, -1}},
+    [PG_ADV2]       = {"ADV SLOT",  {P_FX_MODE, P_FX_AMT, P_FX_MIX, -1}},
+    [PG_ADV3]       = {"PHASER",    {P_PHASER_TYPE, P_PHASER_MIX, P_PHASER_RATE, P_PHASER_MOD}},
 };
 
 typedef struct { uint8_t v[PATCH_BYTES]; } patch_t;
@@ -371,6 +453,14 @@ static void patch_defaults(patch_t *p)
     uint32_t i;
     for (i = 0; i < NPARAM; i++) p->v[i] = PDEF[i].def;
     for (; i < PATCH_BYTES; i++) p->v[i] = ' ';
+    /* Explicitly guarantee all S2Vave extended parameters are empty/clean */
+    p->v[P_OSC2_WAVE] = 0;
+    p->v[P_OSC2_SEMI] = 24;
+    p->v[P_OSC2_DETUNE] = 64;
+    p->v[P_OSC2_LVL] = 0;
+    p->v[P_OSC_SYNC] = 0;
+    p->v[P_OSC_FM] = 0;
+    p->v[P_RING_LVL] = 0;
 }
 
 typedef struct { const char *name; const uint8_t *set; } factory_t;
@@ -380,8 +470,51 @@ static void patch_from_factory(patch_t *p, const factory_t *f)
     uint32_t i;
     patch_defaults(p);
     while (s[0] != 255u) { p->v[s[0]] = s[1]; s += 2; }
-    p->v[P_TRANSPOSE] = 64;
     for (i = 0; i < PATCH_NAME && f->name[i]; i++) p->v[NPARAM + i] = (uint8_t)f->name[i];
+}
+
+static inline void patch_auto_name_slot(patch_t *p, uint32_t slot)
+{
+    uint32_t i, len = PATCH_NAME;
+    slot %= NPROG;
+    while (len > 0u && (p->v[NPARAM + len - 1u] == ' ' || p->v[NPARAM + len - 1u] == 0u)) len--;
+    if (len == 0u || (len == 4u && p->v[NPARAM] == 'I' && p->v[NPARAM + 1u] == 'N' &&
+                      p->v[NPARAM + 2u] == 'I' && p->v[NPARAM + 3u] == 'T')) {
+        uint32_t bank = (slot / 16u) + 1u;
+        uint32_t pat  = (slot % 16u) + 1u;
+        for (i = 0; i < PATCH_NAME; i++) p->v[NPARAM + i] = ' ';
+        p->v[NPARAM + 0u] = 'P';
+        p->v[NPARAM + 1u] = 'T';
+        p->v[NPARAM + 2u] = 'N';
+        p->v[NPARAM + 3u] = ' ';
+        p->v[NPARAM + 4u] = (uint8_t)('0' + bank);
+        p->v[NPARAM + 5u] = '-';
+        p->v[NPARAM + 6u] = (uint8_t)('0' + (pat / 10u));
+        p->v[NPARAM + 7u] = (uint8_t)('0' + (pat % 10u));
+    }
+}
+
+static inline void patch_fix_stale_name(patch_t *p, uint32_t slot, const patch_t *ref, int is_factory_slot)
+{
+    int same = 1;
+    uint32_t i;
+    for (i = 0; i < NPARAM; i++) {
+        if (p->v[i] != ref->v[i]) { same = 0; break; }
+    }
+    if (is_factory_slot && same) {
+        int is_init = (p->v[NPARAM] == 'I' && p->v[NPARAM + 1u] == 'N' &&
+                       p->v[NPARAM + 2u] == 'I' && p->v[NPARAM + 3u] == 'T');
+        int is_ptn101 = (slot != 0u &&
+                         p->v[NPARAM] == 'P' && p->v[NPARAM + 1u] == 'T' &&
+                         p->v[NPARAM + 2u] == 'N' && p->v[NPARAM + 3u] == ' ' &&
+                         p->v[NPARAM + 4u] == '1' && p->v[NPARAM + 5u] == '-' &&
+                         p->v[NPARAM + 6u] == '0' && p->v[NPARAM + 7u] == '1');
+        if (is_init || is_ptn101) {
+            for (i = 0; i < PATCH_NAME; i++) p->v[NPARAM + i] = ref->v[NPARAM + i];
+        }
+    } else if (!same) {
+        patch_auto_name_slot(p, slot);
+    }
 }
 
 #endif /* OBV_PARAMS_H */

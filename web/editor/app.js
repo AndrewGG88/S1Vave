@@ -24,7 +24,7 @@ const state = {
   activeNotes: new Map(), // note -> velocity / start time
   seqInterval: null,
   seqStep: 0,
-  currentPreset: 0,     // 0..98 (0-indexed, P01 to P99)
+  currentPreset: 0,     // 0..127 (0-indexed, 1-01 to 8-16)
   
   // Audio Monitoring & Metering
   micActive: false,
@@ -497,8 +497,8 @@ function sendPitchBend(d1, d2, forceTarget = null) {
 }
 
 function sendProgramChange(progNum, forceTarget = null) {
-  // Constrain between 0 and 98 (99 presets, 1-64 for Roland S-1 & FM-1, 65-99 for S1Vave User)
-  progNum = Math.max(0, Math.min(98, progNum));
+  // Constrain between 0 and 127 (128 presets, 8 banks x 16: 1-95 factory, 96-128 User)
+  progNum = Math.max(0, Math.min(127, progNum));
   const target = forceTarget || state.activeTarget;
   const msg = [0xC0, progNum & 0x7F];
 
@@ -519,7 +519,7 @@ function sendProgramChange(progNum, forceTarget = null) {
 
   const bank = Math.floor(progNum / 16) + 1;
   const pat = (progNum % 16) + 1;
-  const s1Tag = (progNum < 64) ? ` [Bank ${bank}-${pat}]` : ' [User Preset]';
+  const s1Tag = (progNum < 95) ? ` [Bank ${bank}-${pat}]` : ' [User Preset]';
   const pName = `P${(progNum + 1).toString().padStart(2, '0')}`;
 
   showStatusAlert(`PROGRAM CHANGE: ${pName}${s1Tag}`);
@@ -538,21 +538,21 @@ function initPresetDropdown() {
   if (!sel) return;
   sel.innerHTML = '';
 
-  // 1-64: Standard Banks 1 to 4 (16 patterns each)
-  for (let i = 0; i < 64; i++) {
+  // 1-95: Factory Banks 1 to 6 (16 patterns each; Bank 6 has 15)
+  for (let i = 0; i < 95; i++) {
     const bank = Math.floor(i / 16) + 1;
     const pat = (i % 16) + 1;
     const opt = document.createElement('option');
     opt.value = i;
-    opt.textContent = `P${(i + 1).toString().padStart(2, '0')} [Bank ${bank}-${pat}]`;
+    opt.textContent = `${(i + 1).toString().padStart(3, '0')}: PTN ${bank}-${pat.toString().padStart(2, '0')}`;
     sel.appendChild(opt);
   }
 
-  // 65-99: S1Vave Extended Presets
-  for (let i = 64; i < 99; i++) {
+  // 96-128: User Slots (INIT until saved)
+  for (let i = 95; i < 128; i++) {
     const opt = document.createElement('option');
     opt.value = i;
-    opt.textContent = `P${(i + 1).toString().padStart(2, '0')} [User Sound ${i - 63}]`;
+    opt.textContent = `${(i + 1).toString().padStart(3, '0')}: INIT`;
     sel.appendChild(opt);
   }
 

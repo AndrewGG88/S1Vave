@@ -1,5 +1,5 @@
 {
-  "what": "An 8-voice virtual analog tweak synth: authentic 4-pole resonant filter, dual sub-oscillator, ADSR envelopes, 64-step sequencer, and hands-on live performance controls.",
+  "what": "An 8-voice dual-oscillator virtual analog tweak synth: SH-101 & 4-pole resonant filters, OSC 2 morph/sync/FM/ring, dual LFOs, phaser, ping-pong delay, BLE MIDI, USB audio IN+OUT, and 64-step sequencer.",
   "author": "Andrew GG",
   "kinds": ["synth"],
   "play": "https://andrewgg.one/s1vave/sim/",

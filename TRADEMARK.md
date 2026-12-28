@@ -24,7 +24,16 @@ Accordingly, the following terms apply to all users, distributors, and contribut
 
 ---
 
-## 3. Contact & Permissions
+## 3. External Proprietary Website (`andrewgg.one`)
+
+The website **`andrewgg.one`** — including its source code, layout, design, domain, hosting infrastructure, and hosted pages — is a **separate, closed-source proprietary website owned by Andrew GG** (**All Rights Reserved**).
+
+* It is **not** part of the S1Vave open-source project, is **not** associated with this repository's open-source license, and is **not** licensed under `GPL-3.0`.
+* Any links to `andrewgg.one` in S1Vave documentation are provided strictly as **optional external conveniences**. All open-source S1Vave web and CLI tools (`web/editor/`, `web/sim/`, `docs/sim/`, `tools/fm1_install.py`) are self-contained inside this repository and can be built and self-hosted independently without using `andrewgg.one`.
+
+---
+
+## 4. Contact & Permissions
 
 For inquiries regarding trademark usage, commercial partnerships, or custom licensing, please contact:
 

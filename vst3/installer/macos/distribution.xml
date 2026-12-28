@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+    <title>S1Vave __VERSION__</title>
+    <organization>com.andrewgg</organization>
+    <license file="LICENSE.txt"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+    <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+
+    <choices-outline>
+        <line choice="choice_vst3"/>
+        <line choice="choice_au"/>
+        <line choice="choice_standalone"/>
+    </choices-outline>
+
+    <choice id="choice_vst3" visible="true" selected="true" title="S1Vave VST3 Plugin" description="Installs S1Vave.vst3 to /Library/Audio/Plug-Ins/VST3 (Universal arm64 + x86_64).">
+        <pkg-ref id="com.andrewgg.s1vave.vst3"/>
+    </choice>
+    <choice id="choice_au" visible="true" selected="true" title="S1Vave Audio Unit (AU)" description="Installs S1Vave.component to /Library/Audio/Plug-Ins/Components for Logic Pro &amp; AU hosts.">
+        <pkg-ref id="com.andrewgg.s1vave.au"/>
+    </choice>
+    <choice id="choice_standalone" visible="true" selected="true" title="S1Vave Standalone App" description="Installs S1Vave.app to /Applications.">
+        <pkg-ref id="com.andrewgg.s1vave.standalone"/>
+    </choice>
+
+    <pkg-ref id="com.andrewgg.s1vave.vst3" version="__VERSION__" onConclusion="none">S1Vave-VST3.pkg</pkg-ref>
+    <pkg-ref id="com.andrewgg.s1vave.au" version="__VERSION__" onConclusion="none">S1Vave-AU.pkg</pkg-ref>
+    <pkg-ref id="com.andrewgg.s1vave.standalone" version="__VERSION__" onConclusion="none">S1Vave-Standalone.pkg</pkg-ref>
+</installer-gui-script>

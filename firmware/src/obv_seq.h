@@ -30,24 +30,29 @@ typedef struct {
     uint8_t pad[4];
 } pattern_t;
 
-static pattern_t pat;                           /* the pattern now: the main loop edits, the ISR plays */
-static step_t *seq_step(uint32_t t, uint32_t i) { return &pat.st[t ? SEQ_STEPS - 1u - i : i]; }
+S2_PUB pattern_t pat;                           /* the pattern now: the main loop edits, the ISR plays */
+S2_PUB step_t *seq_step(uint32_t t, uint32_t i) { return &pat.st[t ? SEQ_STEPS - 1u - i : i]; }
 static uint32_t seq_b_own(void) { return pat.trk[1].B_PROG != 0u; }
 static uint32_t seq_b_dry(void) { return b_own ? (pat.trk[1].B_DRY > 127u ? 127u : pat.trk[1].B_DRY) : 0u; }
-static inline const int16_t *seq_draw_table(void) { return pat.draw_table; }
-static inline const uint16_t *seq_chop_masks(void) { return pat.chop_mask; }
+S2_PUB int16_t live_draw[2][16];                /* per-part program OSC DRAW table (decoupled from sequencer patterns) */
+S2_PUB uint16_t live_chop[2][4] = {             /* per-part program OSC CHOP masks (0xFFFF = all slices on / chop inactive) */
+    {0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu},
+    {0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu}
+};
+static inline __attribute__((always_inline)) const int16_t *seq_draw_table(uint32_t part) { return live_draw[part & 1u]; }
+static inline __attribute__((always_inline)) const uint16_t *seq_chop_masks(uint32_t part) { return live_chop[part & 1u]; }
 
 /* main loop -> ISR */
-static volatile uint32_t ctl_seq_run, ctl_seq_restart;
+S2_PUB volatile uint32_t ctl_seq_run, ctl_seq_restart;
 /* the next pattern, as zp12 switches loops: the main loop reads it into pat_q and sets ctl_pat_swap; the ISR swaps it
  * in when track A starts over (the one it leaves goes to pat_old, so its edits can be saved at the stop) */
-static pattern_t pat_q, pat_old;
-static volatile uint32_t ctl_pat_swap, ctl_pat_keep, ui_pat_swapped;   /* keep: the one left goes to pat_old */
+S2_PUB pattern_t pat_q, pat_old;
+S2_PUB volatile uint32_t ctl_pat_swap, ctl_pat_keep, ui_pat_swapped;   /* keep: the one left goes to pat_old */
 /* ISR -> main loop: where each track is (step, and how far into it, Q8) */
-static volatile uint32_t ui_seq_pos[2], ui_seq_frac[2], ui_seq_dur[2], ui_seq_ticks, ui_seq_beat;   /* dur: frames */
+S2_PUB volatile uint32_t ui_seq_pos[2], ui_seq_frac[2], ui_seq_dur[2], ui_seq_ticks, ui_seq_beat;   /* dur: frames */
 
 /* ---- a fresh pattern */
-static void step_clear(step_t *s)
+S2_PUB void step_clear(step_t *s)
 {
     uint32_t i;
     for (i = 0; i < SEQ_CHORD; i++) s->note[i] = 0;
@@ -56,7 +61,7 @@ static void step_clear(step_t *s)
     s->ratch = 0;
     s->chance = 100;
 }
-static void pat_init(pattern_t *p)
+S2_PUB void pat_init(pattern_t *p)
 {
     uint32_t i, t;
     p->magic = PAT_MAGIC;
@@ -79,15 +84,10 @@ static void pat_init(pattern_t *p)
     p->step_loop_end = 15;
     p->tempo = 120;
 }
-static void pat_factory(uint32_t n, pattern_t *p)   /* a pattern never saved: empty, track A 16 sixteenths */
+S2_PUB void pat_factory(uint32_t n, pattern_t *p)   /* a pattern never saved: empty, track A 16 sixteenths */
 {
     pat_init(p);
-    if (n < NFACT) {
-        uint32_t i;
-        for (i = 0; i < 16u; i++) p->draw_table[i] = FACT_WAVE[n].draw[i];
-        for (i = 0; i < 4u; i++) p->chop_mask[i] = FACT_WAVE[n].chop[i];
-        p->tempo = FACT_TEMPO[n];
-    }
+    if (n < NFACT) p->tempo = FACT_TEMPO[n];
 }
 
 /* ---- the player (ISR, per CTL block) */

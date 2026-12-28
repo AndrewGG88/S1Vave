@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>S1Vave V3.0 — Complete Owner's Manual &amp; Reference Guide</title>
+<style>
+  :root {
+    --bg: #0b0e11;
+    --bg-elev: #12171c;
+    --bg-card: #151b21;
+    --bg-hover: #1b232b;
+    --border: #252f38;
+    --text: #e6eef2;
+    --text-dim: #95a7b1;
+    --accent: #00e5a3;
+    --accent-soft: rgba(0, 229, 163, 0.12);
+    --orange: #ff7a00;
+    --cyan: #20bcff;
+    --gold: #ffc040;
+    --sidebar-w: 292px;
+    --radius: 12px;
+    --font-sans: "Segoe UI", Inter, system-ui, -apple-system, Roboto, sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.65;
+    display: flex;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    width: var(--sidebar-w);
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    z-index: 40;
+  }
+  .sb-head {
+    padding: 18px 18px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .brand-mark {
+    font-weight: 900;
+    font-size: 19px;
+    letter-spacing: 0.08em;
+    color: #fff;
+  }
+  .brand-mark span { color: var(--accent); }
+  .v-badge {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #06130e;
+    background: var(--accent);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .sb-sub {
+    font-size: 11.5px;
+    color: var(--text-dim);
+    margin: 0 0 12px;
+  }
+  .search-wrap {
+    position: relative;
+  }
+  .search-input {
+    width: 100%;
+    padding: 8px 30px 8px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .search-clear {
+    position: absolute;
+    right: 6px; top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: 0;
+    color: var(--text-dim);
+    font-size: 15px;
+    cursor: pointer;
+    display: none;
+  }
+  .search-status {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--accent);
+    min-height: 14px;
+  }
+  .toc {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 10px 24px;
+  }
+  .toc a {
+    display: block;
+    text-decoration: none;
+    color: var(--text-dim);
+    border-radius: 7px;
+    transition: background 0.12s, color 0.12s;
+    line-height: 1.35;
+  }
+  .toc-h2 {
+    padding: 7px 10px;
+    margin-top: 3px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .toc-h3 {
+    padding: 4px 10px 4px 22px;
+    font-size: 12px;
+  }
+  .toc a:hover { background: var(--bg-hover); color: #fff; }
+  .toc a.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .sb-foot {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+  }
+  .sb-btn {
+    flex: 1;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .sb-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Mobile toggle */
+  .mobile-bar {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 52px;
+    background: rgba(18, 23, 28, 0.96);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    z-index: 45;
+  }
+  .menu-btn {
+    padding: 6px 11px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* Main content */
+  .main {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    padding: 36px 46px 90px;
+    max-width: calc(var(--sidebar-w) + 1140px);
+  }
+  .doc-title {
+    font-size: 34px;
+    line-height: 1.18;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    margin: 0 0 16px;
+    background: linear-gradient(90deg, #ffffff 0%, #c8f7e8 55%, #00e5a3 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  h2 {
+    margin: 48px 0 16px;
+    padding-bottom: 10px;
+    font-size: 24px;
+    font-weight: 800;
+    color: #fff;
+    border-bottom: 2px solid var(--border);
+    scroll-margin-top: 24px;
+  }
+  h3 {
+    margin: 30px 0 12px;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--accent);
+    scroll-margin-top: 24px;
+  }
+  h4 {
+    margin: 22px 0 10px;
+    font-size: 14.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--orange);
+    scroll-margin-top: 24px;
+  }
+  .anchor {
+    opacity: 0;
+    color: var(--text-dim);
+    text-decoration: none;
+    font-weight: 400;
+    margin-left: 6px;
+    font-size: 0.85em;
+    transition: opacity 0.15s;
+  }
+  h2:hover .anchor, h3:hover .anchor, h4:hover .anchor { opacity: 0.8; }
+
+  p { margin: 10px 0; color: #d5e0e6; }
+  ul, ol { margin: 10px 0 16px; padding-left: 22px; color: #d5e0e6; }
+  li { margin: 5px 0; }
+  strong { color: #fff; font-weight: 700; }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 34px 0;
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: #1c242c;
+    color: #79f2cc;
+    border: 1px solid #2b3743;
+    padding: 1px 6px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+  pre.code-block {
+    background: #0d1115;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 14px 0 18px;
+  }
+  pre.code-block code {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: #dce9ef;
+    font-size: 13px;
+    line-height: 1.55;
+    white-space: pre;
+  }
+
+  .callout {
+    margin: 16px 0 20px;
+    padding: 14px 18px;
+    background: var(--accent-soft);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    color: #e9f9f3;
+  }
+  .callout strong { color: #fff; }
+
+  /* Figures & OLED snapshot cards */
+  .hero-figure {
+    margin: 20px 0 26px;
+    padding: 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    text-align: center;
+  }
+  .hero-figure img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    cursor: zoom-in;
+    display: inline-block;
+  }
+  .hero-figure figcaption {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+
+  .oled-grid {
+    display: grid;
+    gap: 16px;
+    margin: 18px 0 24px;
+  }
+  .oled-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 320px)); }
+  .oled-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .oled-card {
+    margin: 0;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .oled-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+  .oled-bezel {
+    width: 100%;
+    background: #060809;
+    border: 2px solid #2a333c;
+    border-radius: 8px;
+    padding: 6px;
+    display: flex;
+    justify-content: center;
+  }
+  .oled-shot {
+    width: 100%;
+    max-width: 300px;
+    height: auto;
+    image-rendering: pixelated;
+    border-radius: 4px;
+    cursor: zoom-in;
+    display: block;
+  }
+  .oled-card figcaption {
+    margin-top: 9px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    text-align: center;
+    letter-spacing: 0.03em;
+  }
+  .oled-card figcaption code {
+    font-size: 11.5px;
+    color: var(--accent);
+    background: rgba(0, 229, 163, 0.1);
+    border-color: rgba(0, 229, 163, 0.25);
+  }
+
+  /* Data tables */
+  .table-wrap {
+    margin: 14px 0 22px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow-x: auto;
+    background: var(--bg-card);
+  }
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  table.data-table thead th {
+    background: #1a222a;
+    color: #fff;
+    font-weight: 700;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 10px 13px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  table.data-table tbody td {
+    padding: 9px 13px;
+    border-bottom: 1px solid rgba(37, 47, 56, 0.65);
+    vertical-align: top;
+    color: #d3dfe5;
+  }
+  table.data-table tbody tr:last-child td { border-bottom: 0; }
+  table.data-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
+  table.data-table tbody tr:hover { background: var(--bg-hover); }
+
+  /* Search highlight */
+  tr.search-hidden { display: none; }
+  mark.hl {
+    background: rgba(255, 192, 64, 0.35);
+    color: #fff;
+    padding: 0 2px;
+    border-radius: 3px;
+  }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 7, 9, 0.92);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    padding: 24px;
+    z-index: 100;
+    cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img {
+    max-width: 92vw;
+    max-height: 82vh;
+    border-radius: 10px;
+    border: 2px solid var(--border);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+    background: #060809;
+  }
+  .lightbox img.pixelated { image-rendering: pixelated; }
+  .lightbox-cap {
+    margin-top: 14px;
+    font-size: 13.5px;
+    color: var(--text);
+    text-align: center;
+    max-width: 820px;
+  }
+  .lightbox-hint {
+    margin-top: 4px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+
+  /* Responsive */
+  @media (max-width: 980px) {
+    .mobile-bar { display: flex; }
+    .sidebar {
+      transform: translateX(-100%);
+      transition: transform 0.2s ease;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .main {
+      margin-left: 0;
+      padding: 72px 18px 60px;
+      width: 100%;
+    }
+    .oled-grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .oled-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 580px) {
+    .oled-grid.cols-3, .oled-grid.cols-2 { grid-template-columns: 1fr; }
+    .doc-title { font-size: 26px; }
+  }
+
+  /* Print / Save as PDF */
+  @media print {
+    :root { --bg: #fff; --bg-elev: #fff; --bg-card: #f7f9fb; --text: #111; --text-dim: #555; --border: #cfd7de; }
+    body { display: block; background: #fff; color: #111; font-size: 11pt; }
+    .sidebar, .mobile-bar, .lightbox, .anchor { display: none !important; }
+    .main { margin: 0; padding: 0; max-width: none; }
+    .doc-title { background: none; color: #0b4f3a; -webkit-text-fill-color: #0b4f3a; }
+    h2 { color: #0b4f3a; page-break-after: avoid; }
+    h3 { color: #0f7657; page-break-after: avoid; }
+    .oled-card, .hero-figure, .table-wrap, pre.code-block { break-inside: avoid; border-color: #cfd7de; }
+    .oled-card figcaption, strong { color: #111; }
+    p, li, table.data-table tbody td { color: #222; }
+    code { background: #eef2f5; color: #0b5d44; border-color: #d0d8df; }
+    .oled-bezel { background: #111; }
+  }
+</style>
+</head>
+<body>
+
+<div class="mobile-bar">
+  <span class="brand-mark">S1<span>VAVE</span> <span class="v-badge">V3.0</span></span>
+  <button class="menu-btn" id="menuBtn" type="button">☰ Menu</button>
+</div>
+
+<aside class="sidebar" id="sidebar">
+  <div class="sb-head">
+    <div class="brand-row">
+      <div class="brand-mark">S1<span>VAVE</span></div>
+      <span class="v-badge">V3.0 MANUAL</span>
+    </div>
+    <p class="sb-sub">M-VAVE FM-1 · SMK-37 · VST3/AU · VIBE FM</p>
+    <div class="search-wrap">
+      <input type="search" id="searchInput" class="search-input" placeholder="Search params, CC, shortcuts…">
+      <button type="button" id="searchClear" class="search-clear" title="Clear">×</button>
+    </div>
+    <div class="search-status" id="searchStatus"></div>
+  </div>
+  <nav class="toc" id="tocNav">
+    <a class="toc-h2" href="#1-introduction-whats-new-in-v30">1. Introduction &amp; What&#x27;s New in V3.0</a>
+<a class="toc-h3" href="#v20-v30-upgrade-comparison">V2.0 → V3.0 Upgrade Comparison</a>
+<a class="toc-h2" href="#2-m-vave-fm-1-hardware-panel-fast-navigation">2. M-VAVE FM-1 Hardware Panel &amp; Fast Navigation</a>
+<a class="toc-h3" href="#top-encoders-modifier-shortcuts">Top Encoders &amp; Modifier Shortcuts</a>
+<a class="toc-h3" href="#select-fast-pager-order-left-to-right-faceplate-reading-order">SELECT Fast-Pager Order (Left-to-Right Faceplate Reading Order)</a>
+<a class="toc-h3" href="#color-coded-oled-frame-header">Color-Coded OLED Frame &amp; Header</a>
+<a class="toc-h3" href="#button-layer-hold-combinations">Button Layer Hold Combinations</a>
+<a class="toc-h2" href="#3-complete-synthesis-menu-walkthrough">3. Complete Synthesis &amp; Menu Walkthrough</a>
+<a class="toc-h3" href="#31-performance-filter-home-12-22">3.1 Performance &amp; Filter (HOME 1/2 – 2/2)</a>
+<a class="toc-h3" href="#32-oscillator-bank-osc-2-cross-mod-draw-chop-edit-16-66">3.2 Oscillator Bank, OSC 2, Cross-Mod, DRAW &amp; CHOP (EDIT 1/6 – 6/6)</a>
+<a class="toc-h3" href="#33-envelope-pwm-env-12-22">3.3 Envelope &amp; PWM (ENV 1/2 – 2/2)</a>
+<a class="toc-h3" href="#34-dual-lfo-modulation-lfo-13-33">3.4 Dual LFO Modulation (LFO 1/3 – 3/3)</a>
+<a class="toc-h3" href="#35-time-space-effects-fx-13-33">3.5 Time &amp; Space Effects (FX 1/3 – 3/3)</a>
+<a class="toc-h3" href="#36-advanced-stereo-drivereducer-phaser-sel-13-33">3.6 Advanced Stereo, Drive/Reducer &amp; Phaser (SEL 1/3 – 3/3)</a>
+<a class="toc-h3" href="#37-voice-chord-memory-global-system-glo-14-44">3.7 Voice, Chord Memory, Global &amp; System (GLO 1/4 – 4/4)</a>
+<a class="toc-h2" href="#4-arpeggiator-dual-track-64-step-sequencer">4. Arpeggiator &amp; Dual-Track 64-Step Sequencer</a>
+<a class="toc-h3" href="#arpeggiator-arp-12-22">Arpeggiator (ARP 1/2 – 2/2)</a>
+<a class="toc-h3" href="#dual-track-64-step-sequencer-seq">Dual-Track 64-Step Sequencer (SEQ)</a>
+<a class="toc-h2" href="#5-managing-presets-sound-banks-128-slots-fxp-fxb-hardware-sync">5. Managing Presets &amp; Sound Banks (128 Slots, .fxp / .fxb &amp; Hardware Sync)</a>
+<a class="toc-h3" href="#hardware-bank-workflow-fm-1-smk-37">Hardware Bank Workflow (FM-1 &amp; SMK-37)</a>
+<a class="toc-h3" href="#native-juce-plugin-vst3-au-standalone">Native JUCE Plugin (VST3 / AU / Standalone)</a>
+<a class="toc-h3" href="#vibe-fm-plugin-s1vavezip">VIBE FM Plugin (s1vave.zip)</a>
+<a class="toc-h3" href="#webmidi-patch-editor">WebMIDI Patch Editor</a>
+<a class="toc-h3" href="#baking-a-custom-factory-bank-into-firmware">Baking a Custom Factory Bank into Firmware</a>
+<a class="toc-h3" href="#flash-storage-architecture-v20-v30-migration">Flash Storage Architecture &amp; V2.0 → V3.0 Migration</a>
+<a class="toc-h2" href="#6-m-vave-smk-37-series-hardware-guide">6. M-VAVE SMK-37 Series Hardware Guide</a>
+<a class="toc-h3" href="#smk-37-control-highlights">SMK-37 Control Highlights</a>
+<a class="toc-h2" href="#7-software-ecosystem-native-plugin-vibe-fm-web-editor-simulator">7. Software Ecosystem: Native Plugin, VIBE FM, Web Editor &amp; Simulator</a>
+<a class="toc-h3" href="#a-native-juce-plugin-recommended-for-windows-macos-linux">A. Native JUCE Plugin (Recommended for Windows, macOS &amp; Linux)</a>
+<a class="toc-h3" href="#b-vibe-fm-plugin-s1vavezip-s1vavewasm">B. VIBE FM Plugin (s1vave.zip / s1vave.wasm)</a>
+<a class="toc-h3" href="#c-web-midi-hardware-editor-webassembly-browser-simulator">C. Web MIDI Hardware Editor &amp; WebAssembly Browser Simulator</a>
+<a class="toc-h2" href="#8-flashing-backup-rescue-troubleshooting">8. Flashing, Backup, Rescue &amp; Troubleshooting</a>
+<a class="toc-h3" href="#option-1-browser-webmidi-flasher-easiest">Option 1: Browser WebMIDI Flasher (Easiest)</a>
+<a class="toc-h3" href="#option-2-python-cli-installer">Option 2: Python CLI Installer</a>
+<a class="toc-h3" href="#usb-rescue-mode-built-into-s1vave">USB Rescue Mode (Built Into S1Vave)</a>
+<a class="toc-h3" href="#soft-bricked-fm-1-wl82-uboot100">Soft-Bricked FM-1 (WL82 UBOOT1.00)</a>
+<a class="toc-h3" href="#quick-troubleshooting">Quick Troubleshooting</a>
+<a class="toc-h2" href="#9-complete-v30-midi-cc-sysex-reference">9. Complete V3.0 MIDI CC &amp; SysEx Reference</a>
+<a class="toc-h3" href="#oscillators-wave-shaping">Oscillators &amp; Wave Shaping</a>
+<a class="toc-h3" href="#dual-oscillator-osc-2-cross-modulation">Dual-Oscillator (OSC 2 &amp; Cross-Modulation)</a>
+<a class="toc-h3" href="#filter-envelope">Filter &amp; Envelope</a>
+<a class="toc-h3" href="#lfo-1-lfo-2">LFO 1 &amp; LFO 2</a>
+<a class="toc-h3" href="#stereo-advanced-fx-phaser-delay-reverb-chorus">Stereo, Advanced FX, Phaser, Delay, Reverb &amp; Chorus</a>
+<a class="toc-h3" href="#voice-controller-chord-memory">Voice, Controller &amp; Chord Memory</a>
+  </nav>
+  <div class="sb-foot">
+    <button class="sb-btn" type="button" onclick="window.print()">Print / PDF</button>
+    <button class="sb-btn" type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})">Top ↑</button>
+  </div>
+</aside>
+
+<main class="main" id="content">
+  <h1 id="s1vave-v30-complete-owners-manual-reference-guide" class="doc-title">S1Vave V3.0 — Complete Owner&#x27;s Manual &amp; Reference Guide</h1>
+<blockquote class="callout"><strong>Open-source 8-voice Dual-Oscillator Virtual Analog Tweak Synth firmware for the M-VAVE FM-1 and M-VAVE SMK-37 series, plus Native VST3/AU/Standalone plugin, VIBE FM SDK 31 package, Web MIDI Editor, and WebAssembly Browser Simulator.</strong></blockquote>
+<figure class="hero-figure svg-figure"><img class="snapshot-img" src="snapshots/fm1-panel-map.svg" alt="M-VAVE FM-1 S1Vave V3.0 Hardware Panel &amp; Fast-Pager Map" loading="lazy" data-zoom="1"><figcaption>M-VAVE FM-1 S1Vave V3.0 Hardware Panel &amp; Fast-Pager Map</figcaption></figure>
+<hr>
+<hr>
+<h2 id="1-introduction-whats-new-in-v30">1. Introduction &amp; What&#x27;s New in V3.0 <a class="anchor" href="#1-introduction-whats-new-in-v30" aria-label="Link to section">#</a></h2>
+<p><strong>S1Vave V3.0</strong> unifies the classic <strong>SH-101 / S-1</strong> tweak-synth parity engine with the expanded dual-oscillator synthesis, modulation matrix, stereo effects, and studio ecosystem previously developed under S2Vave — while keeping <strong>100% patch and bank compatibility</strong> with S1Vave V1/V2 presets.</p>
+<p>Every target runs the same fixed-point integer DSP core (44.1 kHz on hardware, dynamic sample rates up to 96+ kHz in DAW plugins), verified with zero-allocation audio rendering and full 8-voice polyphony.</p>
+<h3 id="v20-v30-upgrade-comparison">V2.0 → V3.0 Upgrade Comparison <a class="anchor" href="#v20-v30-upgrade-comparison" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:left">Feature Area</th><th style="text-align:left">S1Vave V2.0</th><th style="text-align:left">S1Vave V3.0</th></tr></thead><tbody><tr><td style="text-align:left"><strong>Oscillator Engine</strong></td><td style="text-align:left">OSC 1 (Saw, Pulse/PWM, Sub, Noise, DRAW, CHOP)</td><td style="text-align:left"><strong>Dual Oscillator</strong>: adds <strong>OSC 2</strong> (<code>SAW</code>, <code>SQR</code>, <code>TRI</code>, <code>SINE</code>, <strong><code>MORPH</code></strong>), <strong>Hard Sync</strong>, <strong>Linear Cross-FM</strong>, <strong>Ring Mod</strong>, &amp; continuous <strong><code>O2 SHP</code></strong> morph sweep</td></tr><tr><td style="text-align:left"><strong>Filter Models</strong></td><td style="text-align:left">2 modes (<code>S-1</code>, <code>WARM</code>)</td><td style="text-align:left"><strong>7 selectable models</strong> (<code>S-1</code>, <code>WARM</code>, <code>V-DRV</code>, <code>V-SAT</code>, <code>BP 12</code>, <code>HP 12</code>, <strong><code>SH101</code></strong> IR3109 VCF) on dedicated <code>HOME 2/2</code></td></tr><tr><td style="text-align:left"><strong>Modulation</strong></td><td style="text-align:left">Single LFO 1</td><td style="text-align:left"><strong>Dual LFO</strong>: LFO 1 + <strong>LFO 2</strong> (<code>L2 RTE</code>, <code>L2 WAV</code>, <strong>16 targets</strong>, <code>L2 AMT</code>, <strong><code>BIP</code>/<code>UNI</code> polarity</strong>)</td></tr><tr><td style="text-align:left"><strong>Effects Suite</strong></td><td style="text-align:left">Stereo Chorus, Delay, Plate Reverb</td><td style="text-align:left">Adds <strong>Stereo Spread &amp; Unison Detune</strong>, <strong>Adv FX Slot</strong> (<code>REDUCE</code> / <code>DIST</code>), <strong>8-Stage Phaser</strong> (7 classic voicings + <code>CUST</code>), <strong>Ping-Pong Delay</strong>, and <strong>Reverb Pre-Delay</strong></td></tr><tr><td style="text-align:left"><strong>Output Conditioning</strong></td><td style="text-align:left">Standard clip/limiter</td><td style="text-align:left">Adds <strong>20 Hz DC-blocker</strong> to remove sub-sonic beating &amp; PWM thump without losing bass</td></tr><tr><td style="text-align:left"><strong>Presets &amp; Flash</strong></td><td style="text-align:left">99 slots (64 factory), split patch/wave sectors</td><td style="text-align:left"><strong>128 unified presets</strong> (8 banks × 16; <code>001–095</code> factory, <code>096–128</code> user <code>INIT</code>), <strong>auto-naming</strong>, <strong>11 KB less RAM</strong>, one-shot migration</td></tr><tr><td style="text-align:left"><strong>Hardware Navigation</strong></td><td style="text-align:left">Button cycling only</td><td style="text-align:left"><strong>Left-to-right <code>SELECT</code> Fast-Pager</strong> across all 25 pages, <strong><code>OCT + PRESETS</code> ±16 Bank Jump</strong>, <strong><code>GLO + SELECT</code> BPM</strong>, <strong><code>OCT + SELECT/ALGO</code> Transpose</strong></td></tr><tr><td style="text-align:left"><strong>Connectivity &amp; System</strong></td><td style="text-align:left">USB MIDI + USB Audio</td><td style="text-align:left">Adds hardware <strong><code>BT MIDI</code></strong> toggle (<code>OFF</code> / <code>ADV...</code> / <code>LINKED</code>), <strong><code>POLY LIM</code> (4–8)</strong>, live <strong><code>USB AUD</code></strong> &amp; battery voltage readout</td></tr><tr><td style="text-align:left"><strong>Total Parameters</strong></td><td style="text-align:left">59 parameters</td><td style="text-align:left"><strong>87 parameters</strong> (all packed in a backward-compatible <strong>96-byte</strong> patch + 42-byte DRAW/CHOP payload)</td></tr><tr><td style="text-align:left"><strong>DAW Plugins</strong></td><td style="text-align:left">VIBE FM single-flow WASM</td><td style="text-align:left"><strong>Native JUCE VST3 / AU / Standalone</strong> (Windows, macOS Universal, Linux) with <strong>1x–4x Multi-Engine Unison</strong> + <strong>VIBE FM SDK 31 Two-Flow</strong> (<code>VIBE_PARALLEL_AUDIO</code>)</td></tr></tbody></table></div>
+<hr>
+<h2 id="2-m-vave-fm-1-hardware-panel-fast-navigation">2. M-VAVE FM-1 Hardware Panel &amp; Fast Navigation <a class="anchor" href="#2-m-vave-fm-1-hardware-panel-fast-navigation" aria-label="Link to section">#</a></h2>
+<p>The M-VAVE FM-1 provides 4 global top controls (<code>PRESETS</code>, <code>SELECT</code>, <code>ALGORITHM</code>, <code>VOL</code>), a 240×240 ST7789 color LCD, 4 contextual page encoders (<code>K1–K4</code>), 12 function/transport buttons, 2 octave buttons (<code>OCT-</code> / <code>OCT+</code>), and a 27-key chromatic keyboard (<code>F3..G5</code>) that doubles as 16 step-sequencer pads.</p>
+<figure class="hero-figure"><img class="snapshot-img" src="snapshots/ui-simulator-v3.png" alt="S1Vave V3.0 Browser Simulator showing the full M-VAVE FM-1 panel layout" loading="lazy" data-zoom="1"><figcaption>S1Vave V3.0 Browser Simulator showing the full M-VAVE FM-1 panel layout</figcaption></figure>
+<h3 id="top-encoders-modifier-shortcuts">Top Encoders &amp; Modifier Shortcuts <a class="anchor" href="#top-encoders-modifier-shortcuts" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:left">Control</th><th style="text-align:left">Normal Turn / Press</th><th style="text-align:left">With Modifier Held</th></tr></thead><tbody><tr><td style="text-align:left"><strong><code>PRESETS</code></strong></td><td style="text-align:left">Browse programs <strong><code>001–128</code></strong> (on Track B: sets B&#x27;s own sound; in Seq views: selects Pattern <code>1–8</code>; when <code>SAVE</code> armed: selects target slot)</td><td style="text-align:left"><strong><code>OCT-</code> or <code>OCT+</code> + <code>PRESETS</code></strong>: <strong>±16 Bank Jump</strong> across Banks <code>1–8</code> (works both browsing and while <code>SAVE</code> is armed!)</td></tr><tr><td style="text-align:left"><strong><code>SELECT</code></strong></td><td style="text-align:left"><strong>Fast Page Changer</strong> — cycles all 25 pages in faceplate left-to-right reading order (in Seq views: cycles the 5 sequencer views)</td><td style="text-align:left"><strong><code>GLO</code> + <code>SELECT</code></strong>: adjust <strong>Tempo (BPM)</strong> and auto-jump to <code>GLOBAL</code> 3/4&lt;br&gt;<strong><code>OCT-</code> or <code>OCT+</code> + <code>SELECT</code></strong>: <strong>Key Transpose</strong> (<code>-60..+60 st</code>) and jump to <code>VOICE</code></td></tr><tr><td style="text-align:left"><strong><code>ALGORITHM</code></strong></td><td style="text-align:left">Toggle <strong>Track A</strong> (emerald) / <strong>Track B</strong> (orange)</td><td style="text-align:left"><strong><code>OCT-</code> or <code>OCT+</code> + <code>ALGORITHM</code></strong>: <strong>Key Transpose</strong> (<code>-60..+60 st</code>)</td></tr><tr><td style="text-align:left"><strong><code>VOL</code></strong></td><td style="text-align:left">Analog hardware master output potentiometer</td><td style="text-align:left">Always active</td></tr><tr><td style="text-align:left"><strong><code>OCT-</code> / <code>OCT+</code></strong></td><td style="text-align:left">Tap: shift keyboard ±2 octaves. Hold (&gt;250 ms): peek at <code>VOICE</code> page</td><td style="text-align:left"><strong>Tap both together</strong>: reset keyboard octave to <code>0</code>&lt;br&gt;<strong><code>EDIT</code> + <code>OCT-</code>/<code>OCT+</code></strong>: <strong>Undo / Redo</strong> sequencer edit</td></tr></tbody></table></div>
+<h3 id="select-fast-pager-order-left-to-right-faceplate-reading-order"><code>SELECT</code> Fast-Pager Order (Left-to-Right Faceplate Reading Order) <a class="anchor" href="#select-fast-pager-order-left-to-right-faceplate-reading-order" aria-label="Link to section">#</a></h3>
+<p>Turning the <strong><code>SELECT</code></strong> encoder walks smoothly through every synthesis and system page in physical button order — Row 1 left-to-right, then Row 2:</p>
+<ol><li><strong>Row 1 · <code>FX</code></strong>: <code>FX MIX</code> (1/3) → <code>DELAY</code> (2/3) → <code>REVERB</code> (3/3)</li><li><strong>Row 1 · <code>SEL</code></strong>: <code>STEREO</code> (1/3) → <code>ADV SLOT</code> (2/3) → <code>PHASER</code> (3/3)</li><li><strong>Row 1 · <code>ENV</code></strong>: <code>ENVELOPE</code> (1/2) → <code>ENV / PWM</code> (2/2)</li><li><strong>Row 1 · <code>LFO</code></strong>: <code>LFO</code> (1/3) → <code>LFO MOD</code> (2/3) → <code>LFO 2</code> (3/3)</li><li><strong>Row 1 · <code>EDIT</code></strong>: <code>OSC CORE</code> (1/6) → <code>OSC 2</code> (2/6) → <code>OSC MOD</code> (3/6) → <code>SUB/NOISE</code> (4/6) → <code>OSC DRAW</code> (5/6) → <code>OSC CHOP</code> (6/6)</li><li><strong>Row 1 · <code>GLO</code></strong>: <code>VOICE</code> (1/4) → <code>CHORD</code> (2/4) → <code>GLOBAL</code> (3/4) → <code>SYSTEM</code> (4/4)</li><li><strong>Row 2 · <code>HOME</code></strong>: <code>PERFORM</code> (1/2) → <code>FILTER</code> (2/2)</li><li><strong>Row 2 · <code>ARP</code></strong>: <code>ARPEGGIO</code> (1/2) → <code>ARP CONFIG</code> (2/2)</li></ol>
+<h3 id="color-coded-oled-frame-header">Color-Coded OLED Frame &amp; Header <a class="anchor" href="#color-coded-oled-frame-header" aria-label="Link to section">#</a></h3>
+<p>Every page displays:</p>
+<ul><li><strong>3-digit red 7-segment display</strong> (<code>001</code>–<code>128</code>), <strong>Patch Name</strong> (<code>PTN 1-01</code>), dirty asterisk (<code>*</code>), active mode tags (<code>POLY</code>, <code>CHORD</code>, <code>FX</code>), and a <strong>dynamic 4-bar battery indicator</strong> (with blinking low-voltage warning).</li><li><strong>Category-colored title bar</strong>: <strong>Orange</strong> (<code>FLT</code> / <code>PERFORM</code>), <strong>Emerald Teal</strong> (<code>OSC</code>), <strong>Sky Blue</strong> (<code>MOD</code> / <code>ENV</code> / <code>LFO</code>), <strong>Cobalt Blue</strong> (<code>FX</code> / <code>SEL</code>), <strong>Violet</strong> (<code>ARP</code>), <strong>Gold Amber</strong> (<code>SYS</code> / <code>GLO</code>).</li><li><strong><code>X/Y</code> page counter</strong> on the right side of every multi-page banner.</li><li><strong>Live oscilloscope</strong> and <strong>8 voice activity LEDs</strong> at the bottom.</li></ul>
+<h3 id="button-layer-hold-combinations">Button Layer Hold Combinations <a class="anchor" href="#button-layer-hold-combinations" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:left">Hold / Gesture</th><th style="text-align:left">Action</th></tr></thead><tbody><tr><td style="text-align:left"><strong>Tap <code>SAVE</code> twice</strong></td><td style="text-align:left">Commits live patch (including <code>OSC DRAW</code> and <code>OSC CHOP</code>) to flash. Turn <code>PRESETS</code> while armed to pick target slot <code>001–128</code>.</td></tr><tr><td style="text-align:left"><strong>Hold <code>SAVE</code> + white keys 1–8</strong></td><td style="text-align:left">Select pattern slot <code>1–8</code></td></tr><tr><td style="text-align:left"><strong>Hold <code>SAVE</code> + black keys 1–8</strong></td><td style="text-align:left">Copy active pattern into target slot</td></tr><tr><td style="text-align:left"><strong>Hold <code>SAVE</code> + press <code>SEL</code></strong></td><td style="text-align:left"><strong>Randomize</strong> a brand-new patch</td></tr><tr><td style="text-align:left"><strong>Hold <code>SAVE</code> + press <code>REC</code></strong></td><td style="text-align:left"><strong>Mutate</strong> the current patch subtly</td></tr><tr><td style="text-align:left"><strong>Hold <code>ARP</code> (450 ms)</strong></td><td style="text-align:left">Toggle <strong><code>HOLD</code> (latch)</strong> mode for the active track</td></tr><tr><td style="text-align:left"><strong>Hold <code>REC</code> (2 s)</strong></td><td style="text-align:left">Clear the active sequencer track (with 1-level undo via <code>EDIT + OCT-</code>)</td></tr><tr><td style="text-align:left"><strong>Hold <code>SEQ</code></strong></td><td style="text-align:left">White keys <code>1–16</code> toggle steps; <code>OCT-</code>/<code>OCT+</code> paginate; knobs adjust step note, division, swing, and length</td></tr><tr><td style="text-align:left"><strong>Hold <code>EDIT</code></strong></td><td style="text-align:left">Erase notes with keys; knobs shift, scale length, or transpose</td></tr><tr><td style="text-align:left"><strong>Hold <code>FX</code></strong></td><td style="text-align:left">Instant quick-mix knobs (<code>Chorus</code>, <code>Delay Level</code>, <code>Reverb Level</code>, <code>Delay Time</code>) from any page</td></tr><tr><td style="text-align:left"><strong>Hold <code>GLO</code></strong></td><td style="text-align:left">Key 1/2 mutes Track A/B; Key 5/6 solos Track A/B; <strong><code>G5</code></strong> tap tempo; <strong><code>D5</code></strong> dumps active preset SysEx + CCs over USB-MIDI</td></tr><tr><td style="text-align:left"><strong>Hold any layer + tap <code>HOME</code></strong></td><td style="text-align:left"><strong>Lock layer open</strong> so you can tweak hands-free; tap <code>HOME</code> (or another main button) to unlock</td></tr></tbody></table></div>
+<hr>
+<h2 id="3-complete-synthesis-menu-walkthrough">3. Complete Synthesis &amp; Menu Walkthrough <a class="anchor" href="#3-complete-synthesis-menu-walkthrough" aria-label="Link to section">#</a></h2>
+<p>Every OLED screenshot below was captured directly from the <strong>S1Vave V3.0</strong> firmware engine (<code>FW VER 3.0</code>, 240×240 RGB565 upscaled 2×).</p>
+<h3 id="31-performance-filter-home-12-22">3.1 Performance &amp; Filter (<code>HOME</code> 1/2 – 2/2) <a class="anchor" href="#31-performance-filter-home-12-22" aria-label="Link to section">#</a></h3>
+<div class="oled-grid cols-2">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-01-perform.png" alt="PERFORM OLED snapshot" loading="lazy" data-zoom="1"></div><figcaption><code>HOME 1/2 · PERFORM</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-02-filter.png" alt="FILTER OLED snapshot" loading="lazy" data-zoom="1"></div><figcaption><code>HOME 2/2 · FILTER</code></figcaption></figure>
+</div>
+<p><strong><code>HOME 1/2 · PERFORM</code></strong> gives immediate access to the four primary live tweaking controls:</p>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">Knob</th><th style="text-align:left">Parameter</th><th style="text-align:center">CC</th><th style="text-align:left">Range / Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>K1</code></td><td style="text-align:left"><code>CUTOFF</code></td><td style="text-align:center"><code>74</code></td><td style="text-align:left">Master filter cutoff frequency (<code>8 Hz</code> – <code>20 kHz</code> calibrated curve)</td></tr><tr><td style="text-align:center"><code>K2</code></td><td style="text-align:left"><code>RESO</code></td><td style="text-align:center"><code>71</code></td><td style="text-align:left">Filter resonance (<code>0–127</code>, reaches smooth self-oscillation)</td></tr><tr><td style="text-align:center"><code>K3</code></td><td style="text-align:left"><code>ENV AMT</code></td><td style="text-align:center"><code>24</code></td><td style="text-align:left">Filter ADSR envelope modulation depth (<code>0–127</code>)</td></tr><tr><td style="text-align:center"><code>K4</code></td><td style="text-align:left"><code>PORTA T</code></td><td style="text-align:center"><code>5</code></td><td style="text-align:left">Portamento glide time (<code>OFF</code> / <code>5 ms</code> – <code>5000 ms</code>)</td></tr></tbody></table></div>
+<p><strong><code>HOME 2/2 · FILTER</code></strong> puts the <strong>7 selectable filter models</strong> right under <code>HOME</code> instead of buried inside global settings:</p>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">Knob</th><th style="text-align:left">Parameter</th><th style="text-align:center">CC</th><th style="text-align:left">Range / Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>K1</code></td><td style="text-align:left"><code>FLT COL</code></td><td style="text-align:center"><code>108</code></td><td style="text-align:left">Filter model selector (<code>0–6</code>, see table below)</td></tr><tr><td style="text-align:center"><code>K2</code></td><td style="text-align:left"><code>FLT LFO</code></td><td style="text-align:center"><code>25</code></td><td style="text-align:left">LFO 1 modulation depth on cutoff (<code>0–127</code>)</td></tr><tr><td style="text-align:center"><code>K3</code></td><td style="text-align:left"><code>KEY TRK</code></td><td style="text-align:center"><code>26</code></td><td style="text-align:left">1V/oct chromatic keyboard tracking (<code>0–100%</code>)</td></tr><tr><td style="text-align:center"><code>K4</code></td><td style="text-align:left"><code>ENV AMT</code></td><td style="text-align:center"><code>24</code></td><td style="text-align:left">Filter envelope depth (<code>0–127</code>, mirrored from <code>PERFORM</code>)</td></tr></tbody></table></div>
+<h4 id="the-7-filter-models-cc-108">The 7 Filter Models (<code>CC 108</code>) <a class="anchor" href="#the-7-filter-models-cc-108" aria-label="Link to section">#</a></h4>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">Value</th><th style="text-align:left">Name</th><th style="text-align:left">Character &amp; Topology</th></tr></thead><tbody><tr><td style="text-align:center"><code>0</code></td><td style="text-align:left"><strong><code>S-1</code></strong></td><td style="text-align:left">Default clean 24 dB/oct cascaded SVF calibrated against the Roland S-1 hardware</td></tr><tr><td style="text-align:center"><code>1</code></td><td style="text-align:left"><strong><code>WARM</code></strong></td><td style="text-align:left">Midnight Warm — soft-knee saturation and bass retention under high resonance</td></tr><tr><td style="text-align:center"><code>2</code></td><td style="text-align:left"><strong><code>V-DRV</code></strong></td><td style="text-align:left">Driven resonant filter model with aggressive harmonic edge</td></tr><tr><td style="text-align:center"><code>3</code></td><td style="text-align:left"><strong><code>V-SAT</code></strong></td><td style="text-align:left">Saturating analog stage model with thick midrange compression</td></tr><tr><td style="text-align:center"><code>4</code></td><td style="text-align:left"><strong><code>BP 12</code></strong></td><td style="text-align:left">12 dB/oct Band-Pass filter for nasal leads, vocal formants, and thin sweeps</td></tr><tr><td style="text-align:center"><code>5</code></td><td style="text-align:left"><strong><code>HP 12</code></strong></td><td style="text-align:left">12 dB/oct High-Pass filter for airy pads, risers, and bass thinning</td></tr><tr><td style="text-align:center"><code>6</code></td><td style="text-align:left"><strong><code>SH101</code></strong></td><td style="text-align:left">Dedicated <strong>IR3109-inspired SH-101 4-pole VCF</strong> (<code>sh101_vcf.h</code>) with classic liquid resonance</td></tr></tbody></table></div>
+<hr>
+<h3 id="32-oscillator-bank-osc-2-cross-mod-draw-chop-edit-16-66">3.2 Oscillator Bank, OSC 2, Cross-Mod, DRAW &amp; CHOP (<code>EDIT</code> 1/6 – 6/6) <a class="anchor" href="#32-oscillator-bank-osc-2-cross-mod-draw-chop-edit-16-66" aria-label="Link to section">#</a></h3>
+<div class="oled-grid cols-3">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-03-osc-core.png" alt="OSC CORE OLED" loading="lazy" data-zoom="1"></div><figcaption><code>EDIT 1/6 · OSC CORE</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-04-osc2.png" alt="OSC 2 OLED" loading="lazy" data-zoom="1"></div><figcaption><code>EDIT 2/6 · OSC 2</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-05-osc-mod.png" alt="OSC MOD OLED" loading="lazy" data-zoom="1"></div><figcaption><code>EDIT 3/6 · OSC MOD</code></figcaption></figure>
+</div>
+<div class="oled-grid cols-3">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-06-sub-noise.png" alt="SUB/NOISE OLED" loading="lazy" data-zoom="1"></div><figcaption><code>EDIT 4/6 · SUB/NOISE</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-07-osc-draw.png" alt="OSC DRAW OLED" loading="lazy" data-zoom="1"></div><figcaption><code>EDIT 5/6 · OSC DRAW</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-08-osc-chop.png" alt="OSC CHOP OLED" loading="lazy" data-zoom="1"></div><figcaption><code>EDIT 6/6 · OSC CHOP</code></figcaption></figure>
+</div>
+<p><strong><code>EDIT 1/6 · OSC CORE</code></strong> — Classic SH-101 mixer &amp; range:</p>
+<ul><li><code>K1</code> <code>RANGE</code> <code>[CC 14]</code>: <code>64&#x27;</code>, <code>32&#x27;</code>, <code>16&#x27;</code>, <code>8&#x27;</code>, <code>4&#x27;</code>, <code>2&#x27;</code></li><li><code>K2</code> <code>SQR LVL</code> <code>[CC 19]</code>: Square / Pulse / OSC DRAW level (<code>0–127</code>)</li><li><code>K3</code> <code>SAW LVL</code> <code>[CC 20]</code>: PolyBLEP Sawtooth level (<code>0–127</code>)</li><li><code>K4</code> <code>SUB LVL</code> <code>[CC 21]</code>: Sub-oscillator level (<code>0–127</code>)</li></ul>
+<p><strong><code>EDIT 2/6 · OSC 2</code></strong> — Second independent oscillator (default <code>O2 LVL = 0</code> for pure S-1 stock compatibility):</p>
+<ul><li><code>K1</code> <code>O2 WAVE</code> <code>[CC 33]</code>: <code>SAW</code>, <code>SQR</code>, <code>TRI</code>, <code>SINE</code>, <strong><code>MORPH</code></strong></li><li><code>K2</code> <code>O2 SEMI</code> <code>[CC 34]</code>: Coarse tuning <code>-24st</code> to <code>+24st</code> (<code>24 = 0st</code>)</li><li><code>K3</code> <code>O2 DETN</code> <code>[CC 35]</code>: Fine detune <code>-50c</code> to <code>+50c</code> (<code>64 = 0c</code>)</li><li><code>K4</code> <code>O2 LVL</code> <code>[CC 36]</code>: OSC 2 mixer level (<code>0–127</code>)</li></ul>
+<p><strong><code>EDIT 3/6 · OSC MOD</code></strong> — Dual-oscillator cross-modulation &amp; <strong>OSC 2 Morph Shape</strong>:</p>
+<ul><li><code>K1</code> <code>SYNC</code> <code>[CC 37]</code>: Hard Sync (<code>OFF</code> / <code>ON</code>) — OSC 1 resets OSC 2 phase for ripping sync leads</li><li><code>K2</code> <code>FM DPTH</code> <code>[CC 39]</code>: Linear Cross-FM (<code>0–127</code>, OSC 1 modulates OSC 2 frequency; harsh analog clamp above <code>32</code>)</li><li><code>K3</code> <code>RINGMOD</code> <code>[CC 40]</code>: Ring Modulation (<code>0–127</code>, <code>OSC 1 × OSC 2</code> metallic sidebands)</li><li><code>K4</code> <code>O2 SHP</code> <code>[CC 109]</code>: <strong>Continuous OSC 2 Morph Shape</strong> (<code>0</code> = Sine → <code>32</code> = Triangle → <code>64</code> = Saw → <code>96</code> = Square → <code>127</code> = Narrow Pulse). Active when <code>O2 WAVE</code> is set to <strong><code>MORPH</code></strong> — and can also be automated or modulated by <strong>LFO 2</strong>!</li></ul>
+<blockquote class="callout"><strong>Tip (Low-Frequency FM Beating):</strong> When <code>FM DPTH</code> is high with slightly detuned oscillators, S1Vave&#x27;s output <strong>20 Hz DC-blocker</strong> automatically strips sub-sonic rumble and DC thump while keeping audible bass (<code>&gt; 30 Hz</code>) and the raw FM grit intact.</blockquote>
+<p><strong><code>EDIT 4/6 · SUB/NOISE</code></strong>:</p>
+<ul><li><code>K1</code> <code>SUB TYP</code> <code>[CC 22]</code>: <code>-2o.A</code> (2-octaves down, 25% asymmetric growl), <code>-2oc</code> (2-octaves down, 50% square), <code>-1oc</code> (1-octave down, 50% square)</li><li><code>K2</code> <code>NOISE</code> <code>[CC 23]</code>: Noise generator level (<code>0–127</code>)</li><li><code>K3</code> <code>NOI MOD</code> <code>[CC 78]</code>: <code>PINK</code> (warm 12 dB/oct roll-off) or <code>WHITE</code> (flat spectrum)</li><li><code>K4</code> <code>FINE</code> <code>[CC 76]</code>: Master fine tune (<code>-64..+63</code>, <code>64 = center</code>)</li></ul>
+<p><strong><code>EDIT 5/6 · OSC DRAW</code></strong> — 16-step custom wavetable generator (stored with every preset!):</p>
+<ul><li><code>K1</code> <code>DRAW SW</code> <code>[CC 107]</code>: <code>OFF</code>, <code>STEP</code> (raw stepped wave), <code>SLOPE</code> (linearly interpolated)</li><li><code>K2</code> <code>DRW MLT</code> <code>[CC 102]</code>: Frequency multiplier <code>1x</code> to <code>32x</code></li><li><code>K3</code> <code>STEP</code>: Select step <code>1–16</code> (highlighted in orange on the live bar graph)</li><li><code>K4</code> <code>AMPL</code>: Step amplitude <code>-100%</code> to <code>+100%</code></li></ul>
+<p><strong><code>EDIT 6/6 · OSC CHOP</code></strong> — Harmonic comb slicing &amp; per-oscillator 16-step mask (stored with every preset!):</p>
+<ul><li><code>K1</code> <code>OVRTONE</code> <code>[CC 103]</code>: <code>0–200</code> (<code>0</code> = dry, <code>100</code> = fundamental muted, <code>&gt;100</code> = phase inverted harmonics)</li><li><code>K2</code> <code>COMB</code> <code>[CC 104]</code>: Comb repetition frequency <code>1x</code> to <code>32x</code></li><li><code>K3</code> <code>TARGET</code>: Select waveform to chop (<code>SQUARE</code>, <code>SAW</code>, <code>SUB</code>, <code>NOISE</code>)</li><li><code>K4</code> <code>MASK</code>: Step through mask presets (<code>ALL ON</code>, <code>ODD</code>, <code>EVEN</code>, <code>0x1111</code>, <code>0x8888</code>, <code>OFF</code>); custom 16-bit bitmasks can be drawn per waveform in the Editor/VST.</li></ul>
+<hr>
+<h3 id="33-envelope-pwm-env-12-22">3.3 Envelope &amp; PWM (<code>ENV</code> 1/2 – 2/2) <a class="anchor" href="#33-envelope-pwm-env-12-22" aria-label="Link to section">#</a></h3>
+<div class="oled-grid cols-2">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-09-env-adsr.png" alt="ENVELOPE OLED" loading="lazy" data-zoom="1"></div><figcaption><code>ENV 1/2 · ENVELOPE</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-10-env-pwm.png" alt="ENV / PWM OLED" loading="lazy" data-zoom="1"></div><figcaption><code>ENV 2/2 · ENV / PWM</code></figcaption></figure>
+</div>
+<p><strong><code>ENV 1/2 · ENVELOPE</code></strong> — Hardware-calibrated exponential RC ADSR:</p>
+<ul><li><code>K1</code> <code>ATTACK</code> <code>[CC 73]</code>: <code>1.5 ms</code> – <code>2.78 s</code></li><li><code>K2</code> <code>DECAY</code> <code>[CC 75]</code>: <code>20 ms</code> – <code>6.5 s</code></li><li><code>K3</code> <code>SUSTAIN</code> <code>[CC 30]</code>: <code>0–127</code></li><li><code>K4</code> <code>RELEASE</code> <code>[CC 72]</code>: <code>10 ms</code> – <code>5.75 s</code></li></ul>
+<p><strong><code>ENV 2/2 · ENV / PWM</code></strong>:</p>
+<ul><li><code>K1</code> <code>ENV TRG</code> <code>[CC 29]</code>: <code>LFO</code> (re-triggers cyclically from LFO 1), <code>GATE</code> (single trigger on first key), <code>G+TRG</code> (re-triggers on legato notes)</li><li><code>K2</code> <code>AMP MOD</code> <code>[CC 28]</code>: <code>GATE</code> (organ-style instant on/off) or <code>ENV</code> (shaped by ADSR)</li><li><code>K3</code> <code>PWM SRC</code> <code>[CC 16]</code>: <code>ENV</code>, <code>MAN</code> (manual pulse width), <code>LFO</code></li><li><code>K4</code> <code>PW/DUTY</code> <code>[CC 15]</code>: Pulse width in <code>MAN</code> mode (~50% square down to ~5% needle pulse), or modulation depth in <code>ENV</code>/<code>LFO</code> mode</li></ul>
+<hr>
+<h3 id="34-dual-lfo-modulation-lfo-13-33">3.4 Dual LFO Modulation (<code>LFO</code> 1/3 – 3/3) <a class="anchor" href="#34-dual-lfo-modulation-lfo-13-33" aria-label="Link to section">#</a></h3>
+<div class="oled-grid cols-3">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-11-lfo.png" alt="LFO OLED" loading="lazy" data-zoom="1"></div><figcaption><code>LFO 1/3 · LFO</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-12-lfo-mod.png" alt="LFO MOD OLED" loading="lazy" data-zoom="1"></div><figcaption><code>LFO 2/3 · LFO MOD</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-13-lfo2.png" alt="LFO 2 OLED" loading="lazy" data-zoom="1"></div><figcaption><code>LFO 3/3 · LFO 2</code></figcaption></figure>
+</div>
+<p><strong><code>LFO 1/3 · LFO</code></strong> — Primary modulation generator:</p>
+<ul><li><code>K1</code> <code>RATE</code> <code>[CC 3]</code>: <code>0.30 Hz – 35.76 Hz</code> (Normal), <code>~2.75×</code> faster (audio-rate <strong><code>FAST</code></strong>), or <strong>31 tempo-synced divisions</strong> (<code>8_1</code> to <code>1/128</code>)</li><li><code>K2</code> <code>WAVE</code> <code>[CC 12]</code>: <code>SAW</code>, <code>IN.SAW</code>, <code>TRI</code>, <code>SQR</code>, <code>RND</code> (S&amp;H), <code>NOISE</code></li><li><code>K3</code> <code>SYNC</code> <code>[CC 106]</code>: <code>OFF</code> / <code>ON</code> (locks LFO 1 to internal/MIDI clock)</li><li><code>K4</code> <code>FAST/N</code> <code>[CC 79]</code>: <code>OFF</code> (Normal) / <code>ON</code> (Fast audio-rate mode)</li></ul>
+<p><strong><code>LFO 2/3 · LFO MOD</code></strong> — LFO 1 routing &amp; LFO 2 polarity:</p>
+<ul><li><code>K1</code> <code>PITCH</code> <code>[CC 13]</code>: Vibrato depth on oscillator pitch (<code>0–127</code>)</li><li><code>K2</code> <code>FLT LFO</code> <code>[CC 25]</code>: LFO 1 filter cutoff depth (<code>0–127</code>)</li><li><code>K3</code> <code>L2 POL</code> <code>[CC 56]</code>: <strong>LFO 2 Polarity</strong> — <strong><code>BIP</code></strong> (bipolar <code>-amt .. +amt</code>) or <strong><code>UNI</code></strong> (unipolar <code>0 .. +amt</code>)</li><li><code>K4</code> <code>KEY TRG</code> <code>[CC 105]</code>: <code>OFF</code> (free-running) / <code>ON</code> (resets LFO 1 phase on note-on)</li></ul>
+<p><strong><code>LFO 3/3 · LFO 2</code></strong> — Dedicated secondary modulation LFO with 16 routable targets:</p>
+<ul><li><code>K1</code> <code>L2 RTE</code> <code>[CC 58]</code>: Free-running rate (<code>0.30 Hz – 35.76 Hz</code>)</li><li><code>K2</code> <code>L2 WAV</code> <code>[CC 57]</code>: <code>SAW</code>, <code>IN.SAW</code>, <code>TRI</code>, <code>SQR</code>, <code>RND</code> (S&amp;H), <code>NOISE</code></li><li><code>K3</code> <code>L2 TGT</code> <code>[CC 54]</code>: Target destination (<code>0</code> = <code>OFF</code>, <code>1–16</code> below)</li><li><code>K4</code> <code>L2 AMT</code> <code>[CC 55]</code>: Modulation depth (<code>0–100</code>)</li></ul>
+<h4 id="all-16-lfo-2-targets-cc-54">All 16 LFO 2 Targets (<code>CC 54</code>) <a class="anchor" href="#all-16-lfo-2-targets-cc-54" aria-label="Link to section">#</a></h4>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">ID</th><th style="text-align:left">OLED Label</th><th style="text-align:left">Destination &amp; Modulation Range</th></tr></thead><tbody><tr><td style="text-align:center"><code>0</code></td><td style="text-align:left"><code>OFF</code></td><td style="text-align:left">Disabled</td></tr><tr><td style="text-align:center"><code>1</code></td><td style="text-align:left"><code>FX AMT</code></td><td style="text-align:left">Adv FX Slot amount (<code>REDUCE</code> / <code>DIST</code>)</td></tr><tr><td style="text-align:center"><code>2</code></td><td style="text-align:left"><code>FX MIX</code></td><td style="text-align:left">Adv FX Slot dry/wet mix</td></tr><tr><td style="text-align:center"><code>3</code></td><td style="text-align:left"><code>CUTOFF</code></td><td style="text-align:left">Filter cutoff (<code>±4 octaves</code> bipolar / <code>0..+4 oct</code> unipolar)</td></tr><tr><td style="text-align:center"><code>4</code></td><td style="text-align:left"><code>RESO</code></td><td style="text-align:left">Filter resonance (<code>±127</code>)</td></tr><tr><td style="text-align:center"><code>5</code></td><td style="text-align:left"><code>PHR MX</code></td><td style="text-align:left">Phaser dry/wet mix</td></tr><tr><td style="text-align:center"><code>6</code></td><td style="text-align:left"><code>DLY LV</code></td><td style="text-align:left">Delay wet level</td></tr><tr><td style="text-align:center"><code>7</code></td><td style="text-align:left"><code>REV LV</code></td><td style="text-align:left">Reverb wet level</td></tr><tr><td style="text-align:center"><code>8</code></td><td style="text-align:left"><code>PITCH</code></td><td style="text-align:left">Master pitch (OSC 1 + OSC 2, <code>±2.34 st</code>)</td></tr><tr><td style="text-align:center"><code>9</code></td><td style="text-align:left"><code>O2 PTC</code></td><td style="text-align:left">OSC 2 pitch only (<code>±12 st</code> / ±1 octave)</td></tr><tr><td style="text-align:center"><code>10</code></td><td style="text-align:left"><code>O2 LVL</code></td><td style="text-align:left">OSC 2 mixer level</td></tr><tr><td style="text-align:center"><code>11</code></td><td style="text-align:left"><code>OSC FM</code></td><td style="text-align:left">Cross-FM depth</td></tr><tr><td style="text-align:center"><code>12</code></td><td style="text-align:left"><code>RING</code></td><td style="text-align:left">Ring modulation level</td></tr><tr><td style="text-align:center"><code>13</code></td><td style="text-align:left"><code>PWM</code></td><td style="text-align:left">Pulse width modulation</td></tr><tr><td style="text-align:center"><code>14</code></td><td style="text-align:left"><code>AMP</code></td><td style="text-align:left">Amplitude / tremolo</td></tr><tr><td style="text-align:center"><code>15</code></td><td style="text-align:left"><code>PHR FQ</code></td><td style="text-align:left">Phaser sweep centre frequency</td></tr><tr><td style="text-align:center"><code>16</code></td><td style="text-align:left"><code>O2 SHP</code></td><td style="text-align:left"><strong>OSC 2 Morph Shape</strong> (smoothly animates Sine ↔ Tri ↔ Saw ↔ Square ↔ Pulse!)</td></tr></tbody></table></div>
+<hr>
+<h3 id="35-time-space-effects-fx-13-33">3.5 Time &amp; Space Effects (<code>FX</code> 1/3 – 3/3) <a class="anchor" href="#35-time-space-effects-fx-13-33" aria-label="Link to section">#</a></h3>
+<div class="oled-grid cols-2">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-14-fx-delay.png" alt="DELAY OLED" loading="lazy" data-zoom="1"></div><figcaption><code>FX 2/3 · DELAY</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-15-fx-reverb.png" alt="REVERB OLED" loading="lazy" data-zoom="1"></div><figcaption><code>FX 3/3 · REVERB</code></figcaption></figure>
+</div>
+<p><strong><code>FX 1/3 · FX MIX</code></strong> (Quick Overview): <code>K1</code> <code>CHORUS</code> <code>[CC 93]</code>, <code>K2</code> <code>DLY LVL</code> <code>[CC 92]</code>, <code>K3</code> <code>REV LVL</code> <code>[CC 91]</code>, <code>K4</code> <code>DLY TIM</code> <code>[CC 90]</code>.</p>
+<p><strong><code>FX 2/3 · DELAY</code></strong> — Stereo tape-slewing &amp; ping-pong delay (up to <code>743 ms</code> per channel):</p>
+<ul><li><code>K1</code> <code>DLY LVL</code> <code>[CC 92]</code>: Wet mix (<code>0–127</code>)</li><li><code>K2</code> <code>DLY TIM</code> <code>[CC 90]</code>: Free delay time or <strong>16 tempo-synced note divisions</strong> (<code>1/128</code>, <code>64T</code>, <code>128D</code>, <code>1/64</code>, <code>32T</code>, <code>64D</code>, <code>1/32</code>, <code>16T</code>, <code>32D</code>, <code>1/16</code>, <code>8T</code>, <code>16D</code>, <code>1/8</code>, <code>4T</code>, <code>8D</code>, <code>1/4</code>)</li><li><code>K3</code> <code>DLY FB</code>: Feedback amount (<code>0–127</code>)</li><li><code>K4</code> <code>DLY MOD</code>: <code>FREE</code>, <code>SYNC</code>, <code>PP FRE</code> (ping-pong free), <code>PP SYN</code> (ping-pong synced)</li></ul>
+<p><strong><code>FX 3/3 · REVERB</code></strong> — High-density Dattorro figure-of-8 plate reverberator:</p>
+<ul><li><code>K1</code> <code>REV LVL</code> <code>[CC 91]</code>: Wet mix (<code>0–127</code>)</li><li><code>K2</code> <code>REV TIM</code> <code>[CC 89]</code>: Decay time (<code>0–127</code>)</li><li><code>K3</code> <code>REV TYP</code>: <code>AMB</code>, <code>ROOM</code>, <code>HALL 1</code>, <code>HALL 2</code>, <code>PLATE</code>, <code>SPRING</code>, <code>MOD</code></li><li><code>K4</code> <code>PRE-DLY</code>: <code>0–100 ms</code> free, or values <code>101–108</code> tempo-synced (<code>1/64</code>, <code>1/32</code>, <code>1/16T</code>, <code>1/16</code>, <code>1/8T</code>, <code>1/8</code>, <code>1/8D</code>, <code>1/4</code>)</li></ul>
+<p><strong>Stereo Chorus (<code>CC 93</code>)</strong> — 4 Hermite-interpolated models: <code>OFF</code>, <code>TYPE 1</code> (~0.5 Hz gentle), <code>TYPE 2</code> (~1.2 Hz lush), <code>TYPE 3</code> (~4.0 Hz rotary/fast), <code>TYPE 4</code> (~0.3 Hz wide deep).</p>
+<hr>
+<h3 id="36-advanced-stereo-drivereducer-phaser-sel-13-33">3.6 Advanced Stereo, Drive/Reducer &amp; Phaser (<code>SEL</code> 1/3 – 3/3) <a class="anchor" href="#36-advanced-stereo-drivereducer-phaser-sel-13-33" aria-label="Link to section">#</a></h3>
+<div class="oled-grid cols-3">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-16-sel-stereo.png" alt="STEREO OLED" loading="lazy" data-zoom="1"></div><figcaption><code>SEL 1/3 · STEREO</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-17-sel-adv-slot.png" alt="ADV SLOT OLED" loading="lazy" data-zoom="1"></div><figcaption><code>SEL 2/3 · ADV SLOT</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-18-sel-phaser.png" alt="PHASER OLED" loading="lazy" data-zoom="1"></div><figcaption><code>SEL 3/3 · PHASER</code></figcaption></figure>
+</div>
+<p><strong><code>SEL 1/3 · STEREO</code></strong> — Stereo voice panning &amp; extra unison spread:</p>
+<ul><li><code>K1</code> <code>SPREAD</code> <code>[CC 41]</code>: Stereo width (<code>0</code> = mono, <code>100</code> = wide voice spread across L/R)</li><li><code>K2</code> <code>DETUNE</code> <code>[CC 42]</code>: Extra analog unison detune (<code>0–50 cents</code> on top of stock S-1 unison)</li></ul>
+<p><strong><code>SEL 2/3 · ADV SLOT</code></strong> — Shared lo-fi / drive effect slot:</p>
+<ul><li><code>K1</code> <code>FX MODE</code> <code>[CC 45]</code>: <strong><code>REDUCE</code></strong> (sample-rate / bit reducer) or <strong><code>DIST</code></strong> (waveshaping distortion)</li><li><code>K2</code> <code>FX AMT</code> <code>[CC 46]</code>: Effect intensity (<code>0</code> = bypass, <code>100</code> = max)</li><li><code>K3</code> <code>FX MIX</code> <code>[CC 47]</code>: Dry/wet blend (<code>0–100</code>)</li></ul>
+<p><strong><code>SEL 3/3 · PHASER</code></strong> — 2/4/6/8-stage stereo all-pass phaser with classic voicings:</p>
+<ul><li><code>K1</code> <code>PHR TYP</code> <code>[CC 53]</code>: Preset voicing (<code>CUST</code>, <code>P-45</code>, <code>P-90</code>, <code>STONE</code>, <code>P-100</code>, <code>BI-PH</code>, <code>VIRS</code>, <code>DEEP</code>)</li><li><code>K2</code> <code>PHR MIX</code> <code>[CC 43]</code>: Wet mix (<code>0</code> = off, <code>100</code> = full sweep)</li><li><code>K3</code> <code>PHR SPD</code> <code>[CC 44]</code>: LFO sweep rate (<code>0–127</code>, ~<code>0.18 Hz – 6.1 Hz</code>)</li><li><code>K4</code> <code>PHR MOD</code> <code>[CC 48]</code>: Sweep width / depth (<code>0–100</code>)</li></ul>
+<h4 id="all-8-phaser-voicings-cc-53">All 8 Phaser Voicings (<code>CC 53</code>) <a class="anchor" href="#all-8-phaser-voicings-cc-53" aria-label="Link to section">#</a></h4>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">ID</th><th style="text-align:left">Name</th><th style="text-align:center">Stages</th><th style="text-align:center">Feedback</th><th style="text-align:center">Spread</th><th style="text-align:center">Centre Freq</th><th style="text-align:left">Character</th></tr></thead><tbody><tr><td style="text-align:center"><code>0</code></td><td style="text-align:left"><strong><code>CUST</code></strong></td><td style="text-align:center">Raw</td><td style="text-align:center">Raw</td><td style="text-align:center">Raw</td><td style="text-align:center">Raw</td><td style="text-align:left">Uses live MIDI/VST params <code>PHR STG</code> (<code>CC 52</code>), <code>PHR FB</code> (<code>CC 49</code>), <code>PHR FRQ</code> (<code>CC 50</code>), <code>PHR SPR</code> (<code>CC 51</code>)</td></tr><tr><td style="text-align:center"><code>1</code></td><td style="text-align:left"><strong><code>P-45</code></strong></td><td style="text-align:center">2</td><td style="text-align:center">15%</td><td style="text-align:center">12%</td><td style="text-align:center">52%</td><td style="text-align:left">Gentle 2-stage swirl (Phase 45 style)</td></tr><tr><td style="text-align:center"><code>2</code></td><td style="text-align:left"><strong><code>P-90</code></strong></td><td style="text-align:center">4</td><td style="text-align:center">35%</td><td style="text-align:center">22%</td><td style="text-align:center">50%</td><td style="text-align:left">Classic 4-stage swoosh (Phase 90 style)</td></tr><tr><td style="text-align:center"><code>3</code></td><td style="text-align:left"><strong><code>STONE</code></strong></td><td style="text-align:center">6</td><td style="text-align:center">25%</td><td style="text-align:center">35%</td><td style="text-align:center">55%</td><td style="text-align:left">Wide 6-stage vocal sweep (Small Stone style)</td></tr><tr><td style="text-align:center"><code>4</code></td><td style="text-align:left"><strong><code>P-100</code></strong></td><td style="text-align:center">4</td><td style="text-align:center">30%</td><td style="text-align:center">45%</td><td style="text-align:center">45%</td><td style="text-align:left">Deep 4-stage vintage sweep</td></tr><tr><td style="text-align:center"><code>5</code></td><td style="text-align:left"><strong><code>BI-PH</code></strong></td><td style="text-align:center">8</td><td style="text-align:center">20%</td><td style="text-align:center">65%</td><td style="text-align:center">42%</td><td style="text-align:left">Spaced 8-stage stereo shimmer (Bi-Phase style)</td></tr><tr><td style="text-align:center"><code>6</code></td><td style="text-align:left"><strong><code>VIRS</code></strong></td><td style="text-align:center">8</td><td style="text-align:center">60%</td><td style="text-align:center">40%</td><td style="text-align:center">50%</td><td style="text-align:left">Resonant 8-stage lush synth phaser</td></tr><tr><td style="text-align:center"><code>7</code></td><td style="text-align:left"><strong><code>DEEP</code></strong></td><td style="text-align:center">8</td><td style="text-align:center">85%</td><td style="text-align:center">22%</td><td style="text-align:center">38%</td><td style="text-align:left">High-feedback jet flanger-style phaser</td></tr></tbody></table></div>
+<hr>
+<h3 id="37-voice-chord-memory-global-system-glo-14-44">3.7 Voice, Chord Memory, Global &amp; System (<code>GLO</code> 1/4 – 4/4) <a class="anchor" href="#37-voice-chord-memory-global-system-glo-14-44" aria-label="Link to section">#</a></h3>
+<div class="oled-grid cols-2">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-19-glo-voice.png" alt="VOICE OLED" loading="lazy" data-zoom="1"></div><figcaption><code>GLO 1/4 · VOICE</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-20-glo-chord.png" alt="CHORD OLED" loading="lazy" data-zoom="1"></div><figcaption><code>GLO 2/4 · CHORD</code></figcaption></figure>
+</div>
+<div class="oled-grid cols-2">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-21-glo-global.png" alt="GLOBAL OLED" loading="lazy" data-zoom="1"></div><figcaption><code>GLO 3/4 · GLOBAL</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-22-glo-system.png" alt="SYSTEM OLED" loading="lazy" data-zoom="1"></div><figcaption><code>GLO 4/4 · SYSTEM</code></figcaption></figure>
+</div>
+<p><strong><code>GLO 1/4 · VOICE</code></strong>:</p>
+<ul><li><code>K1</code> <code>VOICING</code> <code>[CC 80]</code>: <code>MONO</code>, <code>UNISON</code>, <code>POLY</code> (up to 8 voices), <code>CHORD</code></li><li><code>K2</code> <code>PORTA M</code> <code>[CC 31]</code>: <code>OFF</code>, <code>ON</code> (always glide), <code>AUTO</code> (legato only)</li><li><code>K3</code> <code>TRANSP</code> <code>[CC 77]</code>: Key transpose <code>-60..+60 st</code> (<code>64 = 0</code>)</li><li><code>K4</code> <code>VOLUME</code> <code>[CC 7]</code>: Master digital patch volume (<code>0–127</code>)</li></ul>
+<p><strong><code>GLO 2/4 · CHORD</code></strong> — Standalone 4-voice chord memory editing right on hardware:</p>
+<ul><li><code>K1</code> <code>VOICING</code> <code>[CC 80]</code>: Switch directly into <code>CHORD</code> mode</li><li><code>K2</code> <code>VOICE 2</code> <code>[CC 81 / 85]</code>: <code>OFF</code> or <code>-12..+12 ST</code></li><li><code>K3</code> <code>VOICE 3</code> <code>[CC 82 / 86]</code>: <code>OFF</code> or <code>-12..+12 ST</code></li><li><code>K4</code> <code>VOICE 4</code> <code>[CC 83 / 87]</code>: <code>OFF</code> or <code>-12..+12 ST</code></li></ul>
+<p><strong><code>GLO 3/4 · GLOBAL</code></strong> (displays live UI render time <code>CPU XXus</code> in banner):</p>
+<ul><li><code>K1</code> <code>TEMPO</code>: Internal clock <code>40–240 BPM</code> (also instant via <strong><code>GLO + SELECT</code></strong> from any page!)</li><li><code>K2</code> <code>CLICK</code>: Metronome mode (<code>OFF</code>, <code>REC</code>, <code>ON</code>, <code>COUNT</code>)</li><li><code>K3</code> <code>MIDI CH</code>: <code>OMNI</code> or channels <code>1–16</code></li><li><code>K4</code> <code>HQ MODE</code>: <strong><code>HQ</code></strong> (full 44.1 kHz reverb &amp; phaser) vs <strong><code>ECO</code></strong> (half-rate 22.05 kHz reverb &amp; phaser for maximum headroom on heavy 8-voice patches)</li></ul>
+<p><strong><code>GLO 4/4 · SYSTEM</code></strong> (displays live battery voltage &amp; raw ADC reading in banner):</p>
+<ul><li><code>K1</code> <code>BT MIDI</code>: Toggle Bluetooth LE MIDI receiver (<code>OFF</code> / <code>ADV...</code> / <code>LINKED</code>)</li><li><code>K2</code> <code>POLY LIM</code>: Hard voice limit <strong><code>4–8</code></strong> voices (useful for keeping CPU ultra-cool on complex stacked patches)</li><li><code>K3</code> <code>USB AUD</code>: Read-only status card (<code>IN+OUT</code> / <code>IDLE</code>)</li><li><code>K4</code> <code>FW VER</code>: Read-only firmware version card (<code>3.0</code>)</li></ul>
+<hr>
+<h2 id="4-arpeggiator-dual-track-64-step-sequencer">4. Arpeggiator &amp; Dual-Track 64-Step Sequencer <a class="anchor" href="#4-arpeggiator-dual-track-64-step-sequencer" aria-label="Link to section">#</a></h2>
+<div class="oled-grid cols-2">
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-23-arp.png" alt="ARPEGGIO OLED" loading="lazy" data-zoom="1"></div><figcaption><code>ARP 1/2 · ARPEGGIO</code></figcaption></figure>
+<figure class="oled-card"><div class="oled-bezel"><img class="oled-shot" src="snapshots/oled-24-seq.png" alt="SEQ OLED" loading="lazy" data-zoom="1"></div><figcaption><code>SEQ · DUAL-TRACK VIEW</code></figcaption></figure>
+</div>
+<h3 id="arpeggiator-arp-12-22">Arpeggiator (<code>ARP</code> 1/2 – 2/2) <a class="anchor" href="#arpeggiator-arp-12-22" aria-label="Link to section">#</a></h3>
+<ul><li><strong><code>ARP 1/2</code></strong>: <code>K1</code> <code>ARP SW</code> (<code>ON</code>/<code>OFF</code>), <code>K2</code> <code>HOLD</code> (latch), <code>K3</code> <code>TYPE</code> (<code>UP</code>, <code>DOWN</code>, <code>UP.DW</code>, <code>UP.2</code>, <code>DW.2</code>, <code>U.D.2</code>, <code>RAND</code>, <code>RND.2</code>), <code>K4</code> <code>RATE</code> (<code>1/4</code>, <code>1/8</code>, <code>1/16</code>, <code>1/32</code>, <code>8T</code>, <code>16T</code>, <code>32T</code>).</li><li><strong><code>ARP 2/2 · ARP CONFIG</code></strong>: <code>K1</code> <code>NOTE PRI</code> (<code>LAST</code> / <code>LOW</code>).</li><li><strong>Quick Latch</strong>: Hold the <strong><code>ARP</code></strong> button for <strong>450 ms</strong> from any page to toggle <code>HOLD</code> latch mode.</li></ul>
+<h3 id="dual-track-64-step-sequencer-seq">Dual-Track 64-Step Sequencer (<code>SEQ</code>) <a class="anchor" href="#dual-track-64-step-sequencer-seq" aria-label="Link to section">#</a></h3>
+<ul><li><strong>2 Polyphonic Tracks (A &amp; B)</strong>: Switch instantly with the <strong><code>ALGORITHM</code></strong> encoder. Track B can share Track A&#x27;s sound (<code>= A</code>) or load its own independent program slot (<code>001–128</code>) by turning <code>PRESETS</code> while Track B is selected.</li><li><strong>5 Sequencer Views</strong>: Turn <strong><code>SELECT</code></strong> inside <code>SEQ</code> to switch views (Tracks Overview, Step Grid, Notes/Velocity, Motion, Pattern Config).</li><li><strong>Per-Step Parameters</strong>: Up to 64 steps per track (4 bars × 16 steps), independent track length/division (<code>1/4</code>, <code>1/8</code>, <code>1/16</code>, <code>1/32</code>, <code>1/8T</code>, <code>1/16T</code>), swing, velocity, gate/tie, ratchet (<code>1–4</code>), and probability (<code>0–100%</code>).</li><li><strong>8 Flash Pattern Slots</strong>: Select with <code>PRESETS</code> inside <code>SEQ</code> or <code>Hold SAVE + white keys 1–8</code>.</li><li><strong>Undo / Redo</strong>: <code>Hold EDIT + OCT-</code> (Undo) / <code>OCT+</code> (Redo).</li><li><strong>Pattern Sync &amp; Export</strong>: Pull/push patterns with <strong><code>GRAB SEQ</code> / <code>SEND SEQ</code></strong>, save/load <code>.s1seq</code> files, or export multi-track Standard MIDI Files (<code>.mid</code>) from the VIBE FM / Web Editor.</li></ul>
+<hr>
+<h2 id="5-managing-presets-sound-banks-128-slots-fxp-fxb-hardware-sync">5. Managing Presets &amp; Sound Banks (128 Slots, .fxp / .fxb &amp; Hardware Sync) <a class="anchor" href="#5-managing-presets-sound-banks-128-slots-fxp-fxb-hardware-sync" aria-label="Link to section">#</a></h2>
+<p>S1Vave V3.0 expands storage from 99 to <strong>128 unified presets</strong> arranged as <strong>8 Banks × 16 Slots</strong> (<code>001–128</code>):</p>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">Slots</th><th style="text-align:center">Bank Range</th><th style="text-align:left">Default Contents</th><th style="text-align:left">Default Names</th></tr></thead><tbody><tr><td style="text-align:center"><strong><code>001 – 095</code></strong></td><td style="text-align:center">Bank <code>1-01</code> – <code>6-15</code></td><td style="text-align:left">Pre-loaded V3.0 Factory Bank (<code>s1vave_bank-25-12-2026.fxb</code>)</td><td style="text-align:left"><code>PTN 1-01</code> .. <code>PTN 6-15</code></td></tr><tr><td style="text-align:center"><strong><code>096 – 128</code></strong></td><td style="text-align:center">Bank <code>6-16</code> – <code>8-16</code></td><td style="text-align:left">Empty User Slots ready for your patches</td><td style="text-align:left"><code>INIT</code> (auto-becomes <code>PTN B-SS</code> on save!)</td></tr></tbody></table></div>
+<h3 id="hardware-bank-workflow-fm-1-smk-37">Hardware Bank Workflow (FM-1 &amp; SMK-37) <a class="anchor" href="#hardware-bank-workflow-fm-1-smk-37" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Browse Presets</strong>: Turn <strong><code>PRESETS</code></strong> to step through <code>001–128</code>. Hold <strong><code>OCT-</code> or <code>OCT+</code> while turning <code>PRESETS</code></strong> to jump <strong>±16 slots (one full bank)</strong>.</li><li><strong>Track B Independent Sound</strong>: Press <code>ALGORITHM</code> to switch to Track B, then turn <strong><code>PRESETS</code></strong> to assign a separate program slot to Track B.</li><li><strong>Save &amp; Overwrite</strong>: <strong>Tap <code>SAVE</code> twice</strong> to commit the active patch (including <code>OSC DRAW</code> and <code>OSC CHOP</code> wave tables) to flash. While <code>SAVE</code> is armed, turn <strong><code>PRESETS</code></strong> (or <code>OCT± + PRESETS</code>) to select any destination slot <code>001–128</code>.</li><li><strong>Auto-Naming</strong>: Unsaved user slots display <code>INIT</code>. The moment you save a patch (or edit it without a custom name), S1Vave automatically stamps <strong><code>PTN B-SS</code></strong> (e.g. slot <code>096</code> → <code>PTN 6-16</code>, slot <code>128</code> → <code>PTN 8-16</code>). Custom names are always preserved!</li><li><strong>Stale-Name Repair</strong>: Migrated/cached factory slots (<code>065–095</code>) that previously held <code>&quot;INIT&quot;</code> or <code>&quot;PTN 1-01&quot;</code> automatically display their true <code>PTN 5-01..6-15</code> name.</li></ul>
+<blockquote class="callout"><strong>Backup-first rule:</strong> Before sending any full 128-slot bank to your hardware, always pull a backup first with <strong><code>GRAB 128</code></strong> (Native JUCE plugin) or <strong><code>GRAB ALL</code></strong> (VIBE FM editor) and save it as a dated <code>.fxb</code> file.</blockquote>
+<h3 id="native-juce-plugin-vst3-au-standalone">Native JUCE Plugin (VST3 / AU / Standalone) <a class="anchor" href="#native-juce-plugin-vst3-au-standalone" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Single Patches (<code>.fxp</code>) &amp; Full Banks (<code>.fxb</code>)</strong>: Click <strong><code>LOAD</code></strong> or <strong><code>SAVE</code></strong> in the preset bar to import/export individual <code>.fxp</code> patches or full 128-slot <code>.fxb</code> banks. Both <strong>V3.0 (128-slot)</strong> and legacy <strong>V2.0 (99-slot)</strong> <code>.fxb</code> banks load automatically.</li><li><strong>Single-Slot Hardware Sync</strong>: Use <strong><code>GRAB</code></strong> to pull the active hardware preset into the plugin, or <strong><code>SEND</code></strong> to push the plugin patch to the active hardware slot over USB-MIDI SysEx.</li><li><strong>Full-Bank Hardware Sync</strong>: Use <strong><code>GRAB 128</code></strong> to back up all 128 slots from hardware into the plugin, or <strong><code>SEND 128</code></strong> to write all 128 slots back to hardware. <strong><code>SEND 128</code></strong> always displays a confirmation dialog defaulting to <strong>Cancel</strong> before overwriting your unit.</li></ul>
+<h3 id="vibe-fm-plugin-s1vavezip">VIBE FM Plugin (<code>s1vave.zip</code>) <a class="anchor" href="#vibe-fm-plugin-s1vavezip" aria-label="Link to section">#</a></h3>
+<ul><li>Stores patches, banks, and sequencer backups inside <strong><code>Music/VIBE FM/s1vave/</code></strong>.</li><li>Supports <strong><code>.fxp</code></strong> (single patch), <strong><code>.fxb</code></strong> (99- or 128-slot bank), <strong><code>.s1seq</code></strong> (dual-track sequence backup), and <strong><code>.mid</code></strong> (multi-track Standard MIDI export).</li><li>Use <strong><code>GRAB</code> / <code>SEND</code></strong> for single patches, <strong><code>SEND ALL</code></strong> for full 128-slot transfers (with a <strong><code>Cancel</code>-default overwrite warning modal</strong>), and <strong><code>GRAB SEQ</code> / <code>SEND SEQ</code></strong> for Tracks A &amp; B pattern sync.</li></ul>
+<h3 id="webmidi-patch-editor">WebMIDI Patch Editor <a class="anchor" href="#webmidi-patch-editor" aria-label="Link to section">#</a></h3>
+<ul><li>Self-host the open-source editor from <code>web/editor/</code>, or connect your FM-1 or SMK-37 in Chrome, Edge, or Brave using the optional external mirror at <a href="https://andrewgg.one/s1vave/editor/" target="_blank" rel="noopener noreferrer">andrewgg.one/s1vave/editor/</a> <em>(separate closed-source website, not part of this open-source project or GPL-3.0 license)</em> to tweak all V3.0 parameters live.</li><li>Unsaved edits use the <strong><code>0xFF</code> live-patch SysEx sentinel</strong>, so auditioning sounds never overwrites slot <strong><code>#128</code></strong> (<code>index 127 / 0x7F</code>).</li><li>On the FM-1 hardware, <strong>hold <code>GLO</code> and press <code>D5</code></strong> to dump the active preset&#x27;s SysEx and CC snapshot straight into the editor.</li></ul>
+<h3 id="baking-a-custom-factory-bank-into-firmware">Baking a Custom Factory Bank into Firmware <a class="anchor" href="#baking-a-custom-factory-bank-into-firmware" aria-label="Link to section">#</a></h3>
+<p>To compile your own 99- or 128-slot <code>.fxb</code> sound bank directly into a custom S1Vave firmware build:</p>
+<pre class="code-block"><code class="language-bash">python3 tools/gen_patches_from_fxb.py path/to/your_bank.fxb</code></pre>
+<h3 id="flash-storage-architecture-v20-v30-migration">Flash Storage Architecture &amp; V2.0 → V3.0 Migration <a class="anchor" href="#flash-storage-architecture-v20-v30-migration" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Unified Flash-on-Demand Banks</strong>: Each bank of 16 unified presets (96-byte patch + 42-byte <code>OSC DRAW</code> &amp; <code>OSC CHOP</code> wave payload = 2,184 bytes) lives in a single 4 KiB flash sector (<code>0x000A0000</code> on FM-1, <code>0x000B0000</code> on SMK-37). This eliminates split-sector desync and <strong>frees 11,328 bytes of MCU RAM</strong>!</li><li><strong>One-Shot Safe Migration</strong>: Upgrading from V2.0 (99-slot layout) automatically migrates your saved patches and DRAW/CHOP data on first boot.</li><li><strong>Backward Compatibility</strong>: Legacy <code>0x7F</code> live FXPs and <code>99</code>-slot <code>.fxb</code> banks remain 100% readable in both the Native JUCE plugin and VIBE FM editor.</li></ul>
+<hr>
+<h2 id="6-m-vave-smk-37-series-hardware-guide">6. M-VAVE SMK-37 Series Hardware Guide <a class="anchor" href="#6-m-vave-smk-37-series-hardware-guide" aria-label="Link to section">#</a></h2>
+<p>S1Vave V3.0 runs natively on the <strong>M-VAVE SMK-37 Pro</strong>, <strong>SMK-37 Elite</strong>, <strong>MKE-P37</strong>, and <strong>Donner Starrykey 37 Play</strong>:</p>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:left">Hardware Model</th><th style="text-align:left">Package File</th><th style="text-align:left">USB Identity</th></tr></thead><tbody><tr><td style="text-align:left"><strong>SMK-37 Pro / Starrykey 37 Play</strong></td><td style="text-align:left"><code>s1vave-smk37.fwsc</code></td><td style="text-align:left"><code>SMK-37 Pro_95XX</code></td></tr><tr><td style="text-align:left"><strong>SMK-37 Elite</strong></td><td style="text-align:left"><code>s1vave-smk37-elite.fwsc</code></td><td style="text-align:left"><code>SMK-37 Elite_95XX</code></td></tr><tr><td style="text-align:left"><strong>MKE-P37</strong></td><td style="text-align:left"><code>s1vave-smk37-mke.fwsc</code></td><td style="text-align:left"><code>MKE-P37_95XX</code></td></tr></tbody></table></div>
+<h3 id="smk-37-control-highlights">SMK-37 Control Highlights <a class="anchor" href="#smk-37-control-highlights" aria-label="Link to section">#</a></h3>
+<ul><li><strong>37 Velocity Keys</strong>: Full velocity dynamics (<code>C3..C6</code>).</li><li><strong>16 Velocity Pads</strong>: Direct 16-step sequencer entry, hold-to-edit step parameters, live velocity pad recording.</li><li><strong>4 Faders (Bank A / B)</strong>: Bank A = Cutoff, Reso, Env Depth, Release; Bank B = Chorus, Delay, Reverb, Master Volume (with smooth soft-takeover).</li><li><strong>Pitch &amp; Mod Wheels</strong>: ±2 st Pitch Bend and LFO Vibrato (<code>CC 1</code>).</li><li><strong>Encoders</strong>: <code>K1</code> Master Vol, <code>K2</code> Tempo, <code>K3</code> Track A/B, <code>K4</code> Presets; <code>K5–K8</code> map to on-screen page knobs 1–4.</li><li><strong><code>KNOB BANK</code> (Hold)</strong>: Opens the live hardware diagnostics screen (ADC values, wheels, faders, battery, JEDEC flash ID, <code>TRIM OK</code>).</li><li><strong>Factory Calibration Protection</strong>: Sector <code>0xC1000</code> (unique unit velocity/wheel calibration) is <strong>strictly read-only</strong> — S1Vave never overwrites it, and you can restore stock firmware at any time with M-UPGRADE.</li></ul>
+<hr>
+<h2 id="7-software-ecosystem-native-plugin-vibe-fm-web-editor-simulator">7. Software Ecosystem: Native Plugin, VIBE FM, Web Editor &amp; Simulator <a class="anchor" href="#7-software-ecosystem-native-plugin-vibe-fm-web-editor-simulator" aria-label="Link to section">#</a></h2>
+<figure class="hero-figure"><img class="snapshot-img" src="snapshots/ui-editor-v3.png" alt="S1Vave V3.0 Custom Editor UI showing Dual-Oscillator, 7 Filter Models, LFO 1 &amp; 2, Phaser, Adv FX, and 128-Preset Controls" loading="lazy" data-zoom="1"><figcaption>S1Vave V3.0 Custom Editor UI showing Dual-Oscillator, 7 Filter Models, LFO 1 &amp; 2, Phaser, Adv FX, and 128-Preset Controls</figcaption></figure>
+<h3 id="a-native-juce-plugin-recommended-for-windows-macos-linux">A. Native JUCE Plugin (Recommended for Windows, macOS &amp; Linux) <a class="anchor" href="#a-native-juce-plugin-recommended-for-windows-macos-linux" aria-label="Link to section">#</a></h3>
+<p>Self-contained native <strong>VST3 / AU / Standalone</strong> plugin compiled directly from the S1Vave V3.0 C DSP engine — zero WebView2, zero Wasmtime overhead, full variable-buffer stability in FL Studio, Ableton Live, Logic Pro, Reaper, Cubase, and Bitwig.</p>
+<ul><li><strong>Platforms</strong>: Windows x64 (<code>VST3</code>, <code>Standalone</code>), <strong>macOS Universal (<code>arm64 + x86_64</code>, macOS 11+)</strong> (<code>VST3</code>, <code>AU</code>, <code>Standalone</code>), Linux x64 (<code>VST3</code>, <code>Standalone</code>).</li><li><strong>Exclusive Top-Bar Multi-Engine Unison</strong>: Stack <strong><code>1x</code> / <code>2x</code> / <code>3x</code> / <code>4x</code></strong> full independent S1Vave engines per voice with dedicated <strong>Detune (<code>DET</code>)</strong>, <strong>Stereo Spread (<code>SPR</code>)</strong>, and <strong>Free-Phase</strong> controls.</li><li><strong>Full 128-Preset Manager</strong>: Direct <code>.fxp</code>/<code>.fxb</code> import/export (accepting both 99- and 128-slot banks), <strong><code>GRAB</code> / <code>SEND</code></strong> single patch, and <strong><code>GRAB 128</code> / <code>SEND 128</code></strong> full-bank hardware sync (with overwrite warning).</li><li><strong>Interactive Editors</strong>: Live Filter/Env/LFO curve plots, drawable 16-step <code>OSC DRAW</code> canvas, <code>OSC CHOP</code> step mask toggles, dual-track sequencer panel, and virtual keyboard.</li></ul>
+<h3 id="b-vibe-fm-plugin-s1vavezip-s1vavewasm">B. VIBE FM Plugin (<code>s1vave.zip</code> / <code>s1vave.wasm</code>) <a class="anchor" href="#b-vibe-fm-plugin-s1vavezip-s1vavewasm" aria-label="Link to section">#</a></h3>
+<p>Built against <strong>VIBE FM SDK 31</strong> (<code>Protokoll 7</code>, <strong>Two-Flow <code>VIBE_PARALLEL_AUDIO</code></strong>, passes <code>vibe-check.mjs</code> Stage 1 with <code>1.0%</code> mean CPU):</p>
+<ul><li>Runs inside the VIBE FM desktop plugin and VIBE FM hardware.</li><li>Includes the full V3.0 custom <code>.editor</code> webview with 128 presets, Phaser deep controls (<code>PHR STG</code>, <code>PHR FB</code>, <code>PHR FRQ</code>, <code>PHR SPR</code>), <code>.fxp</code>/<code>.fxb</code>/<code>.s1seq</code>/<code>.mid</code> import/export, and the <code>Cancel</code>-default <strong><code>SEND ALL</code></strong> overwrite warning modal.</li><li><strong>Installation</strong>: Drop <code>s1vave.zip</code> directly onto the VIBE FM window (macOS/Linux/Windows) or copy to <code>%APPDATA%\VIBE FM\Firmware\</code>.</li></ul>
+<blockquote class="callout"><strong>Note for FL Studio Windows users:</strong> If you see crashes after unloading/reloading <code>VIBE FM VST.vst3</code> (<code>BEX64 0xc0000005</code> in <code>VIBE FM VST.vst3_unloaded + 0x8f020</code>), that is a known host-side Wasmtime Vectored Exception Handler unload issue in <code>VIBE FM VST.vst3</code> (reported upstream). Use the <strong>Native JUCE <code>S1Vave.vst3</code></strong> on Windows/macOS/Linux for rock-solid zero-crash sessions!</blockquote>
+<h3 id="c-web-midi-hardware-editor-webassembly-browser-simulator">C. Web MIDI Hardware Editor &amp; WebAssembly Browser Simulator <a class="anchor" href="#c-web-midi-hardware-editor-webassembly-browser-simulator" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Web MIDI Editor</strong> (<code>/s1vave/editor/</code>): Control every parameter of a connected M-VAVE FM-1 or SMK-37 directly in Chrome, Edge, or Brave with real-time USB audio scope/spectrum monitoring and SysEx patch backup.</li><li><strong>Browser Simulator</strong> (<code>/s1vave/sim/</code>): Runs the exact firmware C code compiled to WebAssembly (<code>docs/sim/s1vave.wasm</code>) with Asyncify — every OLED pixel, LED, encoder, and sample matches physical hardware 1:1.</li></ul>
+<hr>
+<h2 id="8-flashing-backup-rescue-troubleshooting">8. Flashing, Backup, Rescue &amp; Troubleshooting <a class="anchor" href="#8-flashing-backup-rescue-troubleshooting" aria-label="Link to section">#</a></h2>
+<h3 id="option-1-browser-webmidi-flasher-easiest">Option 1: Browser WebMIDI Flasher (Easiest) <a class="anchor" href="#option-1-browser-webmidi-flasher-easiest" aria-label="Link to section">#</a></h3>
+<p>Open your S1Vave site flasher page in <strong>Chrome</strong>, <strong>Edge</strong>, or <strong>Brave</strong>, connect the FM-1 / SMK-37 via a USB data cable, select your MIDI ports, and click <strong>Flash</strong>.</p>
+<h3 id="option-2-python-cli-installer">Option 2: Python CLI Installer <a class="anchor" href="#option-2-python-cli-installer" aria-label="Link to section">#</a></h3>
+<pre class="code-block"><code class="language-bash"># M-VAVE FM-1:
+python tools/fm1_install.py s1vave.fwsc --yes
+
+# M-VAVE SMK-37 Pro / Elite / MKE-P37:
+python tools/fm1_install.py s1vave-smk37.fwsc --yes</code></pre>
+<h3 id="usb-rescue-mode-built-into-s1vave">USB Rescue Mode (Built Into S1Vave) <a class="anchor" href="#usb-rescue-mode-built-into-s1vave" aria-label="Link to section">#</a></h3>
+<p>If a firmware update is interrupted or you want to force bootloader mode:</p>
+<ol><li>Power the unit <strong>OFF</strong>.</li><li>Hold <strong><code>OCT-</code></strong> while switching power <strong>ON</strong>.</li><li>The unit boots straight into the USB update loader without starting the audio engine. Re-run the installer cleanly.</li></ol>
+<h3 id="soft-bricked-fm-1-wl82-uboot100">Soft-Bricked FM-1 (<code>WL82 UBOOT1.00</code>) <a class="anchor" href="#soft-bricked-fm-1-wl82-uboot100" aria-label="Link to section">#</a></h3>
+<p>If your FM-1 screen stays black but enumerates as a USB disk named <code>WL82 UBOOT1.00</code> (<code>VID_4C4A PID_8057</code>), use <strong><a href="https://github.com/Quixotic7/MvaveFM1Unbricker" target="_blank" rel="noopener noreferrer">MvaveFM1Unbricker</a></strong> (<code>fm1_unbrick.py</code>) to take a double-read full flash backup and restore safely.</p>
+<blockquote class="callout"><strong>Optional <code>m-bootloader 3.1</code> OTA Allow-List (FM-1 Only):</strong> S1Vave V3.0&#x27;s OTA updater (<code>ota.c</code>) includes a strict CRC16-pinned allow-list for <code>fm1-uboot-3.1.fwsc</code> (MIT by Julius Vitkauskas, supporting both Puya <code>0x856014</code> and UC25 <code>0xB36014</code> flash chips). It is completely optional and <strong>FM-1 only</strong> — the SMK-37 build rejects bootloader updates so factory SMK-37 boot sectors remain protected.</blockquote>
+<h3 id="quick-troubleshooting">Quick Troubleshooting <a class="anchor" href="#quick-troubleshooting" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Unit won&#x27;t enter normal mode / MIDI not detected</strong>: Always use a verified USB <strong>data</strong> cable (not charge-only), plugged directly into the PC (no unpowered hub).</li><li><strong>Bluetooth MIDI not pairing</strong>: On <code>GLO 4/4 SYSTEM</code>, verify <code>BT MIDI</code> shows <strong><code>ADV...</code></strong>, then connect <strong>inside your DAW/MIDI app</strong> (e.g. Audio MIDI Setup on macOS or a BLE-MIDI host app on iOS/Android) rather than the OS Bluetooth audio pairing screen.</li><li><strong>No sound / clipped output</strong>: Check hardware <code>VOL</code> pot, <code>GLO 1/4</code> <code>VOLUME</code> (<code>CC 7</code>), and verify <code>CUTOFF</code> (<code>K1</code>) isn&#x27;t fully closed on a low-envelope patch.</li></ul>
+<hr>
+<h2 id="9-complete-v30-midi-cc-sysex-reference">9. Complete V3.0 MIDI CC &amp; SysEx Reference <a class="anchor" href="#9-complete-v30-midi-cc-sysex-reference" aria-label="Link to section">#</a></h2>
+<p>All <strong>87 parameters</strong> in <code>obv_params.h</code>, verified directly against the V3.0 firmware source:</p>
+<h3 id="oscillators-wave-shaping">Oscillators &amp; Wave Shaping <a class="anchor" href="#oscillators-wave-shaping" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">CC</th><th style="text-align:left">Param</th><th style="text-align:left">Label</th><th style="text-align:center">Range</th><th style="text-align:left">Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>14</code></td><td style="text-align:left"><code>P_RANGE</code></td><td style="text-align:left"><code>RANGE</code></td><td style="text-align:center"><code>0–5</code></td><td style="text-align:left"><code>0=64&#x27;</code>, <code>1=32&#x27;</code>, <code>2=16&#x27;</code>, <code>3=8&#x27;</code>, <code>4=4&#x27;</code>, <code>5=2&#x27;</code></td></tr><tr><td style="text-align:center"><code>15</code></td><td style="text-align:left"><code>P_PWM_DEPTH</code></td><td style="text-align:left"><code>PW/DUTY</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Manual pulse width or ENV/LFO PWM depth</td></tr><tr><td style="text-align:center"><code>16</code></td><td style="text-align:left"><code>P_PWM_SRC</code></td><td style="text-align:left"><code>PWM SRC</code></td><td style="text-align:center"><code>0–2</code></td><td style="text-align:left"><code>0=ENV</code>, <code>1=MAN</code>, <code>2=LFO</code></td></tr><tr><td style="text-align:center"><code>19</code></td><td style="text-align:left"><code>P_PULSE_LVL</code></td><td style="text-align:left"><code>SQR LVL</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Square / Pulse / OSC DRAW level</td></tr><tr><td style="text-align:center"><code>20</code></td><td style="text-align:left"><code>P_SAW_LVL</code></td><td style="text-align:left"><code>SAW LVL</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Sawtooth level</td></tr><tr><td style="text-align:center"><code>21</code></td><td style="text-align:left"><code>P_SUB_LVL</code></td><td style="text-align:left"><code>SUB LVL</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Sub-oscillator level</td></tr><tr><td style="text-align:center"><code>22</code></td><td style="text-align:left"><code>P_SUB_TYPE</code></td><td style="text-align:left"><code>SUB TYP</code></td><td style="text-align:center"><code>0–2</code></td><td style="text-align:left"><code>0=-2o.A</code>, <code>1=-2oc</code>, <code>2=-1oc</code></td></tr><tr><td style="text-align:center"><code>23</code></td><td style="text-align:left"><code>P_NOISE_LVL</code></td><td style="text-align:left"><code>NOISE</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Noise generator level</td></tr><tr><td style="text-align:center"><code>76</code></td><td style="text-align:left"><code>P_FINE_TUNE</code></td><td style="text-align:left"><code>FINE</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Fine tune (<code>64 = center</code>)</td></tr><tr><td style="text-align:center"><code>78</code></td><td style="text-align:left"><code>P_NOISE_MODE</code></td><td style="text-align:left"><code>NOI MOD</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left"><code>0=PINK</code>, <code>1=WHITE</code></td></tr><tr><td style="text-align:center"><code>102</code></td><td style="text-align:left"><code>P_DRAW_MULT</code></td><td style="text-align:left"><code>DRW MLT</code></td><td style="text-align:center"><code>0–31</code></td><td style="text-align:left">OSC DRAW multiplier (<code>1x–32x</code>)</td></tr><tr><td style="text-align:center"><code>103</code></td><td style="text-align:left"><code>P_CHOP_OVTN</code></td><td style="text-align:left"><code>OVRTONE</code></td><td style="text-align:center"><code>0–200</code></td><td style="text-align:left">OSC CHOP overtone (<code>&gt;100</code> phase inverted)</td></tr><tr><td style="text-align:center"><code>104</code></td><td style="text-align:left"><code>P_CHOP_COMB</code></td><td style="text-align:left"><code>COMB</code></td><td style="text-align:center"><code>0–31</code></td><td style="text-align:left">OSC CHOP comb repetitions (<code>1x–32x</code>)</td></tr><tr><td style="text-align:center"><code>107</code></td><td style="text-align:left"><code>P_DRAW_SW</code></td><td style="text-align:left"><code>DRAW SW</code></td><td style="text-align:center"><code>0–2</code></td><td style="text-align:left"><code>0=OFF</code>, <code>1=STEP</code>, <code>2=SLOPE</code></td></tr></tbody></table></div>
+<h3 id="dual-oscillator-osc-2-cross-modulation">Dual-Oscillator (OSC 2 &amp; Cross-Modulation) <a class="anchor" href="#dual-oscillator-osc-2-cross-modulation" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">CC</th><th style="text-align:left">Param</th><th style="text-align:left">Label</th><th style="text-align:center">Range</th><th style="text-align:left">Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>33</code></td><td style="text-align:left"><code>P_OSC2_WAVE</code></td><td style="text-align:left"><code>O2 WAVE</code></td><td style="text-align:center"><code>0–4</code></td><td style="text-align:left"><code>0=SAW</code>, <code>1=SQR</code>, <code>2=TRI</code>, <code>3=SINE</code>, <code>4=MORPH</code></td></tr><tr><td style="text-align:center"><code>34</code></td><td style="text-align:left"><code>P_OSC2_SEMI</code></td><td style="text-align:left"><code>O2 SEMI</code></td><td style="text-align:center"><code>0–48</code></td><td style="text-align:left"><code>-24..+24 st</code> (<code>24 = 0</code>)</td></tr><tr><td style="text-align:center"><code>35</code></td><td style="text-align:left"><code>P_OSC2_DETUNE</code></td><td style="text-align:left"><code>O2 DETN</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left"><code>-50..+50 cents</code> (<code>64 = 0</code>)</td></tr><tr><td style="text-align:center"><code>36</code></td><td style="text-align:left"><code>P_OSC2_LVL</code></td><td style="text-align:left"><code>O2 LVL</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">OSC 2 mixer level (<code>0 = OFF</code>)</td></tr><tr><td style="text-align:center"><code>37</code></td><td style="text-align:left"><code>P_OSC_SYNC</code></td><td style="text-align:left"><code>SYNC</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left">Hard Sync OSC 1 → OSC 2</td></tr><tr><td style="text-align:center"><code>39</code></td><td style="text-align:left"><code>P_OSC_FM</code></td><td style="text-align:left"><code>FM DPTH</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Linear Cross-FM depth</td></tr><tr><td style="text-align:center"><code>40</code></td><td style="text-align:left"><code>P_RING_LVL</code></td><td style="text-align:left"><code>RINGMOD</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Ring Modulation level</td></tr><tr><td style="text-align:center"><code>109</code></td><td style="text-align:left"><code>P_OSC2_SHAPE</code></td><td style="text-align:left"><code>O2 SHP</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Continuous Morph shape (<code>0=Sin, 32=Tri, 64=Saw, 96=Sqr, 127=Pulse</code>)</td></tr></tbody></table></div>
+<h3 id="filter-envelope">Filter &amp; Envelope <a class="anchor" href="#filter-envelope" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">CC</th><th style="text-align:left">Param</th><th style="text-align:left">Label</th><th style="text-align:center">Range</th><th style="text-align:left">Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>24</code></td><td style="text-align:left"><code>P_FENV_AMT</code></td><td style="text-align:left"><code>ENV AMT</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Filter envelope depth</td></tr><tr><td style="text-align:center"><code>25</code></td><td style="text-align:left"><code>P_FLFO_AMT</code></td><td style="text-align:left"><code>FLT LFO</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">LFO 1 filter cutoff depth</td></tr><tr><td style="text-align:center"><code>26</code></td><td style="text-align:left"><code>P_KEYTRK</code></td><td style="text-align:left"><code>KEY TRK</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Filter 1V/oct keyboard tracking</td></tr><tr><td style="text-align:center"><code>27</code></td><td style="text-align:left"><code>P_FLT_BEND</code></td><td style="text-align:left"><code>FLT BND</code></td><td style="text-align:center"><code>0–24</code></td><td style="text-align:left">Filter pitch-bend sensitivity (semitones)</td></tr><tr><td style="text-align:center"><code>28</code></td><td style="text-align:left"><code>P_AMP_MODE</code></td><td style="text-align:left"><code>AMP MOD</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left"><code>0=GATE</code>, <code>1=ENV</code></td></tr><tr><td style="text-align:center"><code>29</code></td><td style="text-align:left"><code>P_ENV_TRG</code></td><td style="text-align:left"><code>ENV TRG</code></td><td style="text-align:center"><code>0–2</code></td><td style="text-align:left"><code>0=LFO</code>, <code>1=GATE</code>, <code>2=G+TRG</code></td></tr><tr><td style="text-align:center"><code>30</code></td><td style="text-align:left"><code>P_SUSTAIN</code></td><td style="text-align:left"><code>SUSTAIN</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Envelope sustain level</td></tr><tr><td style="text-align:center"><code>71</code></td><td style="text-align:left"><code>P_RESO</code></td><td style="text-align:left"><code>RESO</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Filter resonance</td></tr><tr><td style="text-align:center"><code>72</code></td><td style="text-align:left"><code>P_RELEASE</code></td><td style="text-align:left"><code>RELEASE</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Envelope release time</td></tr><tr><td style="text-align:center"><code>73</code></td><td style="text-align:left"><code>P_ATTACK</code></td><td style="text-align:left"><code>ATTACK</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Envelope attack time</td></tr><tr><td style="text-align:center"><code>74</code></td><td style="text-align:left"><code>P_CUTOFF</code></td><td style="text-align:left"><code>CUTOFF</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Filter cutoff frequency</td></tr><tr><td style="text-align:center"><code>75</code></td><td style="text-align:left"><code>P_DECAY</code></td><td style="text-align:left"><code>DECAY</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Envelope decay time</td></tr><tr><td style="text-align:center"><code>108</code></td><td style="text-align:left"><code>P_FLT_COLOR</code></td><td style="text-align:left"><code>FLT COL</code></td><td style="text-align:center"><code>0–6</code></td><td style="text-align:left"><code>0=S-1, 1=WARM, 2=V-DRV, 3=V-SAT, 4=BP 12, 5=HP 12, 6=SH101</code></td></tr><tr><td style="text-align:center"><code>110</code></td><td style="text-align:left"><code>P_WARMTH</code></td><td style="text-align:left"><code>WARMTH</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Reserved analog warmth / bass retention slot</td></tr></tbody></table></div>
+<h3 id="lfo-1-lfo-2">LFO 1 &amp; LFO 2 <a class="anchor" href="#lfo-1-lfo-2" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">CC</th><th style="text-align:left">Param</th><th style="text-align:left">Label</th><th style="text-align:center">Range</th><th style="text-align:left">Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>1</code></td><td style="text-align:left">Mod Wheel</td><td style="text-align:left">—</td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Live vibrato depth</td></tr><tr><td style="text-align:center"><code>3</code></td><td style="text-align:left"><code>P_LFO_RATE</code></td><td style="text-align:left"><code>RATE</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">LFO 1 speed or 31 synced divisions</td></tr><tr><td style="text-align:center"><code>12</code></td><td style="text-align:left"><code>P_LFO_WAVE</code></td><td style="text-align:left"><code>WAVE</code></td><td style="text-align:center"><code>0–5</code></td><td style="text-align:left"><code>0=SAW, 1=IN.SAW, 2=TRI, 3=SQR, 4=RND, 5=NOISE</code></td></tr><tr><td style="text-align:center"><code>13</code></td><td style="text-align:left"><code>P_LFO_PITCH</code></td><td style="text-align:left"><code>PITCH</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">LFO 1 pitch vibrato depth</td></tr><tr><td style="text-align:center"><code>17</code></td><td style="text-align:left"><code>P_MOD_DEPTH</code></td><td style="text-align:left"><code>MOD DPT</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">General LFO mod depth</td></tr><tr><td style="text-align:center"><code>18</code></td><td style="text-align:left"><code>P_OSC_BEND</code></td><td style="text-align:left"><code>OSC BND</code></td><td style="text-align:center"><code>0–24</code></td><td style="text-align:left">Pitch bend range (semitones)</td></tr><tr><td style="text-align:center"><code>54</code></td><td style="text-align:left"><code>P_MOD2_TGT</code></td><td style="text-align:left"><code>L2 TGT</code></td><td style="text-align:center"><code>0–16</code></td><td style="text-align:left">LFO 2 target (see <a href="#all-16-lfo-2-targets-cc-54">16-target table</a>)</td></tr><tr><td style="text-align:center"><code>55</code></td><td style="text-align:left"><code>P_MOD2_AMT</code></td><td style="text-align:left"><code>L2 AMT</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">LFO 2 modulation depth</td></tr><tr><td style="text-align:center"><code>56</code></td><td style="text-align:left"><code>P_MOD2_POL</code></td><td style="text-align:left"><code>L2 POL</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left"><code>0=BIP</code> (<code>±amt</code>), <code>1=UNI</code> (<code>0..+amt</code>)</td></tr><tr><td style="text-align:center"><code>57</code></td><td style="text-align:left"><code>P_MOD2_WAVE</code></td><td style="text-align:left"><code>L2 WAV</code></td><td style="text-align:center"><code>0–5</code></td><td style="text-align:left"><code>0=SAW, 1=IN.SAW, 2=TRI, 3=SQR, 4=RND, 5=NOISE</code></td></tr><tr><td style="text-align:center"><code>58</code></td><td style="text-align:left"><code>P_MOD2_RATE</code></td><td style="text-align:left"><code>L2 RTE</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">LFO 2 rate</td></tr><tr><td style="text-align:center"><code>79</code></td><td style="text-align:left"><code>P_LFO_MODE</code></td><td style="text-align:left"><code>FAST/N</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left"><code>0=NORMAL</code>, <code>1=FAST</code> (audio-rate)</td></tr><tr><td style="text-align:center"><code>105</code></td><td style="text-align:left"><code>P_LFO_TRIG</code></td><td style="text-align:left"><code>KEY TRG</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left"><code>0=OFF</code>, <code>1=ON</code> (phase reset on note-on)</td></tr><tr><td style="text-align:center"><code>106</code></td><td style="text-align:left"><code>P_LFO_SYNC</code></td><td style="text-align:left"><code>SYNC</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left"><code>0=OFF</code>, <code>1=ON</code> (tempo sync)</td></tr></tbody></table></div>
+<h3 id="stereo-advanced-fx-phaser-delay-reverb-chorus">Stereo, Advanced FX, Phaser, Delay, Reverb &amp; Chorus <a class="anchor" href="#stereo-advanced-fx-phaser-delay-reverb-chorus" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">CC</th><th style="text-align:left">Param</th><th style="text-align:left">Label</th><th style="text-align:center">Range</th><th style="text-align:left">Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>41</code></td><td style="text-align:left"><code>P_SPREAD</code></td><td style="text-align:left"><code>SPREAD</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Stereo voice width</td></tr><tr><td style="text-align:center"><code>42</code></td><td style="text-align:left"><code>P_DETUNE</code></td><td style="text-align:left"><code>DETUNE</code></td><td style="text-align:center"><code>0–50</code></td><td style="text-align:left">Extra stereo unison detune (cents)</td></tr><tr><td style="text-align:center"><code>43</code></td><td style="text-align:left"><code>P_PHASER_MIX</code></td><td style="text-align:left"><code>PHR MIX</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Phaser dry/wet mix</td></tr><tr><td style="text-align:center"><code>44</code></td><td style="text-align:left"><code>P_PHASER_RATE</code></td><td style="text-align:left"><code>PHR SPD</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Phaser LFO rate (<code>~0.18–6.1 Hz</code>)</td></tr><tr><td style="text-align:center"><code>45</code></td><td style="text-align:left"><code>P_FX_MODE</code></td><td style="text-align:left"><code>FX MODE</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left"><code>0=REDUCE</code>, <code>1=DIST</code></td></tr><tr><td style="text-align:center"><code>46</code></td><td style="text-align:left"><code>P_FX_AMT</code></td><td style="text-align:left"><code>FX AMT</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Shared FX slot amount</td></tr><tr><td style="text-align:center"><code>47</code></td><td style="text-align:left"><code>P_FX_MIX</code></td><td style="text-align:left"><code>FX MIX</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Shared FX slot dry/wet</td></tr><tr><td style="text-align:center"><code>48</code></td><td style="text-align:left"><code>P_PHASER_MOD</code></td><td style="text-align:left"><code>PHR MOD</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Phaser sweep depth</td></tr><tr><td style="text-align:center"><code>49</code></td><td style="text-align:left"><code>P_PHASER_FB</code></td><td style="text-align:left"><code>PHR FB</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Phaser feedback (<code>CUST</code> mode)</td></tr><tr><td style="text-align:center"><code>50</code></td><td style="text-align:left"><code>P_PHASER_FREQ</code></td><td style="text-align:left"><code>PHR FRQ</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Phaser centre frequency (<code>CUST</code> mode)</td></tr><tr><td style="text-align:center"><code>51</code></td><td style="text-align:left"><code>P_PHASER_SPREAD</code></td><td style="text-align:left"><code>PHR SPR</code></td><td style="text-align:center"><code>0–100</code></td><td style="text-align:left">Phaser notch spacing (<code>CUST</code> mode)</td></tr><tr><td style="text-align:center"><code>52</code></td><td style="text-align:left"><code>P_PHASER_STAGE</code></td><td style="text-align:left"><code>PHR STG</code></td><td style="text-align:center"><code>0–3</code></td><td style="text-align:left"><code>0=2</code>, <code>1=4</code>, <code>2=6</code>, <code>3=8</code> stages (<code>CUST</code> mode)</td></tr><tr><td style="text-align:center"><code>53</code></td><td style="text-align:left"><code>P_PHASER_TYPE</code></td><td style="text-align:left"><code>PHR TYP</code></td><td style="text-align:center"><code>0–7</code></td><td style="text-align:left"><code>0=CUST, 1=P-45, 2=P-90, 3=STONE, 4=P-100, 5=BI-PH, 6=VIRS, 7=DEEP</code></td></tr><tr><td style="text-align:center"><code>89</code></td><td style="text-align:left"><code>P_REV_TIME</code></td><td style="text-align:left"><code>REV TIM</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Reverb decay length</td></tr><tr><td style="text-align:center"><code>90</code></td><td style="text-align:left"><code>P_DLY_TIME</code></td><td style="text-align:left"><code>DLY TIM</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Delay time / 16 synced divisions</td></tr><tr><td style="text-align:center"><code>91</code></td><td style="text-align:left"><code>P_REV_LVL</code></td><td style="text-align:left"><code>REV LVL</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Reverb wet level</td></tr><tr><td style="text-align:center"><code>92</code></td><td style="text-align:left"><code>P_DLY_LVL</code></td><td style="text-align:left"><code>DLY LVL</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Delay wet level</td></tr><tr><td style="text-align:center"><code>93</code></td><td style="text-align:left"><code>P_CHO_MODE</code></td><td style="text-align:left"><code>CHORUS</code></td><td style="text-align:center"><code>0–4</code></td><td style="text-align:left"><code>0=OFF, 1=TYPE 1, 2=TYPE 2, 3=TYPE 3, 4=TYPE 4</code></td></tr></tbody></table></div>
+<h3 id="voice-controller-chord-memory">Voice, Controller &amp; Chord Memory <a class="anchor" href="#voice-controller-chord-memory" aria-label="Link to section">#</a></h3>
+<div class="table-wrap"><table class="data-table"><thead><tr><th style="text-align:center">CC</th><th style="text-align:left">Param</th><th style="text-align:left">Label</th><th style="text-align:center">Range</th><th style="text-align:left">Description</th></tr></thead><tbody><tr><td style="text-align:center"><code>5</code></td><td style="text-align:left"><code>P_PORTA_TIME</code></td><td style="text-align:left"><code>PORTA T</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Glide time</td></tr><tr><td style="text-align:center"><code>7</code></td><td style="text-align:left"><code>P_VOLUME</code></td><td style="text-align:left"><code>VOLUME</code></td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left">Master digital patch volume</td></tr><tr><td style="text-align:center"><code>31</code></td><td style="text-align:left"><code>P_PORTA_MODE</code></td><td style="text-align:left"><code>PORTA M</code></td><td style="text-align:center"><code>0–2</code></td><td style="text-align:left"><code>0=OFF, 1=ON, 2=AUTO</code></td></tr><tr><td style="text-align:center"><code>64</code></td><td style="text-align:left">Damper Pedal</td><td style="text-align:left">—</td><td style="text-align:center"><code>0–127</code></td><td style="text-align:left"><code>&gt;= 64</code> holds notes</td></tr><tr><td style="text-align:center"><code>65</code></td><td style="text-align:left"><code>P_PORTA_SW</code></td><td style="text-align:left"><code>PORTA</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left">Portamento switch</td></tr><tr><td style="text-align:center"><code>77</code></td><td style="text-align:left"><code>P_TRANSPOSE</code></td><td style="text-align:left"><code>TRANSP</code></td><td style="text-align:center"><code>4–124</code></td><td style="text-align:left"><code>-60..+60 st</code> (<code>64 = 0</code>)</td></tr><tr><td style="text-align:center"><code>80</code></td><td style="text-align:left"><code>P_POLY_MODE</code></td><td style="text-align:left"><code>VOICING</code></td><td style="text-align:center"><code>0–3</code></td><td style="text-align:left"><code>0=MONO, 1=UNISON, 2=POLY, 3=CHORD</code></td></tr><tr><td style="text-align:center"><code>81–83</code></td><td style="text-align:left"><code>P_CHORD_SW2..4</code></td><td style="text-align:left"><code>V2..4 SW</code></td><td style="text-align:center"><code>0–1</code></td><td style="text-align:left">Chord voice 2–4 enable</td></tr><tr><td style="text-align:center"><code>85–87</code></td><td style="text-align:left"><code>P_CHORD_KS2..4</code></td><td style="text-align:left"><code>V2..4 ST</code></td><td style="text-align:center"><code>0–24</code></td><td style="text-align:left">Chord voice 2–4 shift (<code>-12..+12 st</code>, <code>12 = 0</code>)</td></tr><tr><td style="text-align:center"><code>120</code></td><td style="text-align:left">All Sound Off</td><td style="text-align:left">—</td><td style="text-align:center"><code>0</code></td><td style="text-align:left">Immediately silences all voices</td></tr><tr><td style="text-align:center"><code>123</code></td><td style="text-align:left">All Notes Off</td><td style="text-align:left">—</td><td style="text-align:center"><code>0</code></td><td style="text-align:left">Releases all held notes</td></tr></tbody></table></div>
+<blockquote class="callout"><strong>Parameters without fixed CC</strong> (editable via hardware menu, SysEx, or VST/Editor): <code>P_DLY_FB</code>, <code>P_DLY_SYNC</code> (<code>FREE</code>/<code>SYNC</code>/<code>PP FRE</code>/<code>PP SYN</code>), <code>P_REV_TYPE</code>, <code>P_REV_PRE</code> (<code>0–100 ms</code> / synced <code>1/64..1/4</code>), and <code>P_RISER_*</code> (legacy reserved slots kept for patch compatibility).</blockquote>
+<hr>
+<p><em>S1Vave is open-source software licensed under </em><em><code>GPL-3.0-only</code></em><em>. Not affiliated with or endorsed by any commercial hardware manufacturer.</em></p>
+</main>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+  <img id="lbImg" src="" alt="">
+  <div class="lightbox-cap" id="lbCap"></div>
+  <div class="lightbox-hint">Click anywhere or press Esc to close</div>
+</div>
+
+<script>
+(() => {
+  const sidebar = document.getElementById('sidebar');
+  const menuBtn = document.getElementById('menuBtn');
+  if (menuBtn) {
+    menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
+  }
+
+  // Lightbox zoom for all screenshots & diagrams
+  const lb = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lbImg');
+  const lbCap = document.getElementById('lbCap');
+  document.querySelectorAll('img[data-zoom="1"]').forEach(img => {
+    img.addEventListener('click', () => {
+      lbImg.src = img.src;
+      lbImg.alt = img.alt;
+      lbImg.classList.toggle('pixelated', img.classList.contains('oled-shot'));
+      const fig = img.closest('figure');
+      const fc = fig ? fig.querySelector('figcaption') : null;
+      lbCap.textContent = fc ? fc.textContent : img.alt;
+      lb.classList.add('open');
+    });
+  });
+  lb.addEventListener('click', () => lb.classList.remove('open'));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') lb.classList.remove('open');
+  });
+
+  // Scroll-spy for sidebar TOC
+  const tocLinks = Array.from(document.querySelectorAll('#tocNav a'));
+  const headings = tocLinks
+    .map(a => document.getElementById(a.getAttribute('href').slice(1)))
+    .filter(Boolean);
+  tocLinks.forEach(a => a.addEventListener('click', () => sidebar.classList.remove('open')));
+  const obs = new IntersectionObserver(entries => {
+    const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    if (!vis.length) return;
+    const id = vis[0].target.id;
+    tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + id));
+  }, { rootMargin: '-10% 0px -75% 0px', threshold: 0 });
+  headings.forEach(h => obs.observe(h));
+
+  // Instant search across table rows & TOC entries
+  const searchInput = document.getElementById('searchInput');
+  const searchClear = document.getElementById('searchClear');
+  const searchStatus = document.getElementById('searchStatus');
+  const tableRows = Array.from(document.querySelectorAll('table.data-table tbody tr'));
+
+  function applySearch() {
+    const q = searchInput.value.trim().toLowerCase();
+    searchClear.style.display = q ? 'block' : 'none';
+    if (!q) {
+      tableRows.forEach(r => r.classList.remove('search-hidden'));
+      tocLinks.forEach(a => a.style.display = '');
+      searchStatus.textContent = '';
+      return;
+    }
+    let rowHits = 0;
+    tableRows.forEach(r => {
+      const match = r.textContent.toLowerCase().includes(q);
+      r.classList.toggle('search-hidden', !match);
+      if (match) rowHits++;
+    });
+    let tocHits = 0;
+    tocLinks.forEach(a => {
+      const match = a.textContent.toLowerCase().includes(q);
+      a.style.display = match ? '' : 'none';
+      if (match) tocHits++;
+    });
+    searchStatus.textContent = `${rowHits} table row${rowHits === 1 ? '' : 's'} · ${tocHits} section${tocHits === 1 ? '' : 's'}`;
+  }
+  searchInput.addEventListener('input', applySearch);
+  searchClear.addEventListener('click', () => {
+    searchInput.value = '';
+    applySearch();
+    searchInput.focus();
+  });
+})();
+</script>
+</body>
+</html>

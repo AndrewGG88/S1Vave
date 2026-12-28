@@ -1,0 +1,7 @@
+build/
+JUCE/
+*.obj
+*.pdb
+*.lib
+*.exp
+

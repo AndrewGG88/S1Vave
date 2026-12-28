@@ -1,0 +1,259 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 600" width="1120" height="600" font-family="'Segoe UI', Inter, system-ui, sans-serif">
+  <defs>
+    <linearGradient id="chassis" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e2226"/>
+      <stop offset="100%" stop-color="#121417"/>
+    </linearGradient>
+    <linearGradient id="lcdGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1014"/>
+      <stop offset="100%" stop-color="#060809"/>
+    </linearGradient>
+    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#00e5a3"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ff9f2e"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="600" fill="#0b0e11"/>
+
+  <!-- Header -->
+  <text x="48" y="42" fill="#f2f6fa" font-size="22" font-weight="800" letter-spacing="1.2">M-VAVE FM-1 · S1VAVE V3.0 HARDWARE PANEL &amp; FAST-PAGER MAP</text>
+  <text x="48" y="64" fill="#8ea1aa" font-size="13">Hold modifier + turn encoder for instant Bank Jump, Tempo, and Key Transpose. SELECT steps through all 25 pages left-to-right.</text>
+
+  <!-- Chassis -->
+  <rect x="44" y="88" width="1032" height="456" rx="22" fill="url(#chassis)" stroke="#333b42" stroke-width="2" filter="url(#shadow)"/>
+  <!-- Emerald top accent bar -->
+  <rect x="64" y="88" width="992" height="4" rx="2" fill="#00e5a3"/>
+
+  <!-- ===== TOP ENCODER ROW ===== -->
+  <g transform="translate(0, 146)">
+    <!-- PRESETS -->
+    <circle cx="150" cy="0" r="28" fill="#171a1d" stroke="#00e5a3" stroke-width="2.5"/>
+    <circle cx="150" cy="0" r="18" fill="#252a30"/>
+    <line x1="150" y1="0" x2="150" y2="-16" stroke="#00e5a3" stroke-width="3" stroke-linecap="round"/>
+    <text x="150" y="-36" fill="#00e5a3" font-size="11" font-weight="800" text-anchor="middle">PRESETS</text>
+    <text x="150" y="44" fill="#dbe5ea" font-size="11" font-weight="600" text-anchor="middle">001–128 Program</text>
+    <text x="150" y="59" fill="#00e5a3" font-size="10" text-anchor="middle">+OCT = ±16 Bank Jump</text>
+
+    <!-- SELECT -->
+    <circle cx="420" cy="0" r="28" fill="#171a1d" stroke="#ff9f2e" stroke-width="2.5"/>
+    <circle cx="420" cy="0" r="18" fill="#252a30"/>
+    <line x1="420" y1="0" x2="432" y2="-11" stroke="#ff9f2e" stroke-width="3" stroke-linecap="round"/>
+    <text x="420" y="-36" fill="#ff9f2e" font-size="11" font-weight="800" text-anchor="middle">SELECT</text>
+    <text x="420" y="44" fill="#dbe5ea" font-size="11" font-weight="600" text-anchor="middle">Fast Page Changer</text>
+    <text x="420" y="59" fill="#ff9f2e" font-size="10" text-anchor="middle">+GLO = BPM · +OCT = Transp</text>
+
+    <!-- ALGORITHM -->
+    <circle cx="690" cy="0" r="28" fill="#171a1d" stroke="#20bcff" stroke-width="2.5"/>
+    <circle cx="690" cy="0" r="18" fill="#252a30"/>
+    <line x1="690" y1="0" x2="679" y2="-12" stroke="#20bcff" stroke-width="3" stroke-linecap="round"/>
+    <text x="690" y="-36" fill="#20bcff" font-size="11" font-weight="800" text-anchor="middle">ALGORITHM</text>
+    <text x="690" y="44" fill="#dbe5ea" font-size="11" font-weight="600" text-anchor="middle">Track A / B Select</text>
+    <text x="690" y="59" fill="#20bcff" font-size="10" text-anchor="middle">+OCT = Key Transpose</text>
+
+    <!-- VOLUME -->
+    <circle cx="950" cy="0" r="28" fill="#171a1d" stroke="#ffd424" stroke-width="2.5"/>
+    <circle cx="950" cy="0" r="18" fill="#252a30"/>
+    <line x1="950" y1="0" x2="962" y2="-10" stroke="#ffd424" stroke-width="3" stroke-linecap="round"/>
+    <text x="950" y="-36" fill="#ffd424" font-size="11" font-weight="800" text-anchor="middle">VOL</text>
+    <text x="950" y="44" fill="#dbe5ea" font-size="11" font-weight="600" text-anchor="middle">Analog Master</text>
+    <text x="950" y="59" fill="#8ea1aa" font-size="10" text-anchor="middle">Hardware Output Pot</text>
+  </g>
+
+  <!-- ===== LCD SCREEN ===== -->
+  <g transform="translate(88, 224)">
+    <rect x="0" y="0" width="212" height="176" rx="10" fill="url(#lcdGlow)" stroke="#3e4952" stroke-width="2"/>
+    <!-- Simulated Header -->
+    <text x="14" y="24" fill="#ff2424" font-size="18" font-weight="800" font-family="monospace">001</text>
+    <text x="60" y="22" fill="#f2f6fa" font-size="12" font-weight="700">PTN 1-01</text>
+    <text x="158" y="22" fill="#00e5a3" font-size="11" font-weight="800">S1V</text>
+    <line x1="10" y1="34" x2="202" y2="34" stroke="#222a30"/>
+    <!-- Title -->
+    <text x="106" y="51" fill="#00e5a3" font-size="10" font-weight="800" text-anchor="middle">PERFORM · 1/2</text>
+    <!-- Mini Knobs -->
+    <circle cx="34" cy="80" r="14" fill="#171a1d" stroke="#ff7a00" stroke-width="2"/>
+    <circle cx="82" cy="80" r="14" fill="#171a1d" stroke="#ff7a00" stroke-width="2"/>
+    <circle cx="130" cy="80" r="14" fill="#171a1d" stroke="#00e5a3" stroke-width="2"/>
+    <circle cx="178" cy="80" r="14" fill="#171a1d" stroke="#20bcff" stroke-width="2"/>
+    <!-- Mini Scope -->
+    <rect x="12" y="108" width="188" height="36" rx="4" fill="#080a0b" stroke="#1e272b"/>
+    <path d="M 16 126 Q 36 110, 56 126 T 96 126 T 136 126 T 176 126 L 196 126" fill="none" stroke="#00e5a3" stroke-width="2"/>
+    <!-- 8 Voice LEDs -->
+    <g transform="translate(30, 158)">
+      <circle cx="0" cy="0" r="4.5" fill="#00e5a3"/>
+      <circle cx="22" cy="0" r="4.5" fill="#00e5a3"/>
+      <circle cx="44" cy="0" r="4.5" fill="#00e5a3"/>
+      <circle cx="66" cy="0" r="4.5" fill="#00e5a3"/>
+      <circle cx="88" cy="0" r="4.5" fill="#263036"/>
+      <circle cx="110" cy="0" r="4.5" fill="#263036"/>
+      <circle cx="132" cy="0" r="4.5" fill="#263036"/>
+      <circle cx="154" cy="0" r="4.5" fill="#263036"/>
+    </g>
+    <text x="106" y="192" fill="#8ea1aa" font-size="10" text-anchor="middle">ST7789 240×240 Color LCD</text>
+  </g>
+
+  <!-- ===== 4 PAGE KNOBS (K1–K4) ===== -->
+  <g transform="translate(342, 248)">
+    <rect x="-14" y="-26" width="698" height="68" rx="10" fill="#171b1f" stroke="#2c353d"/>
+    <text x="335" y="-8" fill="#8ea1aa" font-size="10" font-weight="700" text-anchor="middle" letter-spacing="1">4 CONTEXTUAL PAGE ENCODERS (MATCH ON-SCREEN SLOTS 1–4)</text>
+    <g transform="translate(80, 18)">
+      <circle cx="0" cy="0" r="18" fill="#1e2328" stroke="#ff7a00" stroke-width="2"/>
+      <text x="0" y="4" fill="#fff" font-size="10" font-weight="800" text-anchor="middle">K1</text>
+      <text x="48" y="4" fill="#b4c2c9" font-size="11">Cutoff / Slot 1</text>
+    </g>
+    <g transform="translate(248, 18)">
+      <circle cx="0" cy="0" r="18" fill="#1e2328" stroke="#ff7a00" stroke-width="2"/>
+      <text x="0" y="4" fill="#fff" font-size="10" font-weight="800" text-anchor="middle">K2</text>
+      <text x="48" y="4" fill="#b4c2c9" font-size="11">Reso / Slot 2</text>
+    </g>
+    <g transform="translate(416, 18)">
+      <circle cx="0" cy="0" r="18" fill="#1e2328" stroke="#00e5a3" stroke-width="2"/>
+      <text x="0" y="4" fill="#fff" font-size="10" font-weight="800" text-anchor="middle">K3</text>
+      <text x="48" y="4" fill="#b4c2c9" font-size="11">Env / Slot 3</text>
+    </g>
+    <g transform="translate(578, 18)">
+      <circle cx="0" cy="0" r="18" fill="#1e2328" stroke="#20bcff" stroke-width="2"/>
+      <text x="0" y="4" fill="#fff" font-size="10" font-weight="800" text-anchor="middle">K4</text>
+      <text x="48" y="4" fill="#b4c2c9" font-size="11">Porta / Slot 4</text>
+    </g>
+  </g>
+
+  <!-- ===== FUNCTION BUTTON ROWS (FAST-PAGER READING ORDER) ===== -->
+  <!-- Row 1: FX -> SEL -> ENV -> LFO -> EDIT -> GLO -->
+  <g transform="translate(342, 314)">
+    <text x="0" y="-6" fill="#00e5a3" font-size="10" font-weight="700" letter-spacing="0.8">ROW 1 · SELECT FAST-PAGER ORDER (1 → 6)</text>
+
+    <rect x="0" y="2" width="102" height="36" rx="7" fill="#1d2430" stroke="#6098ff" stroke-width="1.8"/>
+    <text x="51" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">1 · FX</text>
+    <text x="51" y="31" fill="#8fb7ff" font-size="9" text-anchor="middle">3 pages</text>
+
+    <rect x="116" y="2" width="102" height="36" rx="7" fill="#1d2430" stroke="#6098ff" stroke-width="1.8"/>
+    <text x="167" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">2 · SEL</text>
+    <text x="167" y="31" fill="#8fb7ff" font-size="9" text-anchor="middle">3 pages</text>
+
+    <rect x="232" y="2" width="102" height="36" rx="7" fill="#182a30" stroke="#20bcff" stroke-width="1.8"/>
+    <text x="283" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">3 · ENV</text>
+    <text x="283" y="31" fill="#7dd7ff" font-size="9" text-anchor="middle">2 pages</text>
+
+    <rect x="348" y="2" width="102" height="36" rx="7" fill="#182a30" stroke="#20bcff" stroke-width="1.8"/>
+    <text x="399" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">4 · LFO</text>
+    <text x="399" y="31" fill="#7dd7ff" font-size="9" text-anchor="middle">3 pages</text>
+
+    <rect x="464" y="2" width="102" height="36" rx="7" fill="#152b24" stroke="#00e5a3" stroke-width="1.8"/>
+    <text x="515" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">5 · EDIT</text>
+    <text x="515" y="31" fill="#63f2c4" font-size="9" text-anchor="middle">6 pages</text>
+
+    <rect x="580" y="2" width="102" height="36" rx="7" fill="#2b2517" stroke="#ffc040" stroke-width="1.8"/>
+    <text x="631" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">6 · GLO</text>
+    <text x="631" y="31" fill="#ffd98a" font-size="9" text-anchor="middle">4 pages</text>
+
+    <!-- Arrows -->
+    <line x1="102" y1="20" x2="114" y2="20" stroke="#00e5a3" stroke-width="1.8" marker-end="url(#arrowCyan)"/>
+    <line x1="218" y1="20" x2="230" y2="20" stroke="#00e5a3" stroke-width="1.8" marker-end="url(#arrowCyan)"/>
+    <line x1="334" y1="20" x2="346" y2="20" stroke="#00e5a3" stroke-width="1.8" marker-end="url(#arrowCyan)"/>
+    <line x1="450" y1="20" x2="462" y2="20" stroke="#00e5a3" stroke-width="1.8" marker-end="url(#arrowCyan)"/>
+    <line x1="566" y1="20" x2="578" y2="20" stroke="#00e5a3" stroke-width="1.8" marker-end="url(#arrowCyan)"/>
+  </g>
+
+  <!-- Row 2: HOME -> SAVE -> ARP -> SEQ -> PLAY -> REC -->
+  <g transform="translate(342, 372)">
+    <text x="0" y="-6" fill="#ff9f2e" font-size="10" font-weight="700" letter-spacing="0.8">ROW 2 · PERFORMANCE, STORAGE &amp; TRANSPORT (HOME → ARP IN FAST-PAGER)</text>
+
+    <rect x="0" y="2" width="102" height="36" rx="7" fill="#2c1d13" stroke="#ff7a00" stroke-width="1.8"/>
+    <text x="51" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">7 · HOME</text>
+    <text x="51" y="31" fill="#ffb873" font-size="9" text-anchor="middle">2 pages</text>
+
+    <rect x="116" y="2" width="102" height="36" rx="7" fill="#23201b" stroke="#ffd424" stroke-width="1.5"/>
+    <text x="167" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">SAVE</text>
+    <text x="167" y="31" fill="#ffe680" font-size="9" text-anchor="middle">2× tap / Hold: Ptn</text>
+
+    <rect x="232" y="2" width="102" height="36" rx="7" fill="#261b33" stroke="#b86cff" stroke-width="1.8"/>
+    <text x="283" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">8 · ARP</text>
+    <text x="283" y="31" fill="#d9b0ff" font-size="9" text-anchor="middle">2 pg · Hold: LATCH</text>
+
+    <rect x="348" y="2" width="102" height="36" rx="7" fill="#1e2429" stroke="#8ea1aa" stroke-width="1.5"/>
+    <text x="399" y="18" fill="#f2f6fa" font-size="12" font-weight="800" text-anchor="middle">SEQ</text>
+    <text x="399" y="31" fill="#b4c2c9" font-size="9" text-anchor="middle">5 views · 64 steps</text>
+
+    <rect x="464" y="2" width="102" height="36" rx="7" fill="#14291e" stroke="#00e5a3" stroke-width="1.5"/>
+    <text x="515" y="18" fill="#00e5a3" font-size="12" font-weight="800" text-anchor="middle">▶ PLAY</text>
+    <text x="515" y="31" fill="#8ee8c8" font-size="9" text-anchor="middle">Start / Stop</text>
+
+    <rect x="580" y="2" width="102" height="36" rx="7" fill="#2e1616" stroke="#ff3838" stroke-width="1.5"/>
+    <text x="631" y="18" fill="#ff6666" font-size="12" font-weight="800" text-anchor="middle">● REC</text>
+    <text x="631" y="31" fill="#ff9e9e" font-size="9" text-anchor="middle">Step / Live Rec</text>
+
+    <path d="M 102 20 C 110 44, 224 44, 232 20" fill="none" stroke="#ff9f2e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrowAmber)"/>
+  </g>
+
+  <!-- ===== KEYBOARD & OCTAVE BUTTONS ===== -->
+  <g transform="translate(88, 434)">
+    <!-- OCT- / OCT+ -->
+    <rect x="0" y="12" width="54" height="32" rx="6" fill="#22272c" stroke="#536069"/>
+    <text x="27" y="32" fill="#f2f6fa" font-size="11" font-weight="800" text-anchor="middle">OCT-</text>
+    <rect x="64" y="12" width="54" height="32" rx="6" fill="#22272c" stroke="#536069"/>
+    <text x="91" y="32" fill="#f2f6fa" font-size="11" font-weight="800" text-anchor="middle">OCT+</text>
+    <text x="59" y="60" fill="#8ea1aa" font-size="9.5" text-anchor="middle">Both = Reset 0</text>
+    <text x="59" y="73" fill="#00e5a3" font-size="9.5" text-anchor="middle">Hold + PRESETS = ±16</text>
+
+    <!-- 16 white keys (F3..G5) -->
+    <g transform="translate(138, 0)">
+      <rect x="0"   y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="50"  y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="100" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="150" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="200" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="250" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="300" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="350" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="400" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="450" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="500" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="550" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="600" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="650" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="700" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+      <rect x="750" y="0" width="48" height="84" rx="4" fill="#d8e0e4" stroke="#181c20"/>
+
+      <!-- Black keys -->
+      <rect x="33"  y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="83"  y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="133" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="233" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="283" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="383" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="433" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="483" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="583" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="633" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+      <rect x="733" y="0" width="32" height="50" rx="3" fill="#181b1f"/>
+
+      <!-- Step numbers -->
+      <text x="24"  y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">1</text>
+      <text x="74"  y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">2</text>
+      <text x="124" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">3</text>
+      <text x="174" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">4</text>
+      <text x="224" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">5</text>
+      <text x="274" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">6</text>
+      <text x="324" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">7</text>
+      <text x="374" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">8</text>
+      <text x="424" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">9</text>
+      <text x="474" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">10</text>
+      <text x="524" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">11</text>
+      <text x="574" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">12</text>
+      <text x="624" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">13</text>
+      <text x="674" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">14</text>
+      <text x="724" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">15</text>
+      <text x="774" y="74" fill="#2c353d" font-size="10" font-weight="700" text-anchor="middle">16</text>
+    </g>
+  </g>
+
+  <!-- Footer legend -->
+  <text x="48" y="576" fill="#7c8f99" font-size="11.5">Layer shortcuts:  Hold SEQ = Steps 1–16 &amp; Pages  ·  Hold EDIT = Erase Notes  ·  Hold GLO = Mute / Solo / Tap Tempo / D5 SysEx Dump  ·  Hold SAVE = Pattern Slots 1–8 / Randomize  ·  Hold FX = Quick Mix</text>
+</svg>

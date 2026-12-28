@@ -27,7 +27,7 @@
 #define APP_NAME "S1VAVE"
 #endif
 #ifndef APP_VER
-#define APP_VER "0.0"
+#define APP_VER "3.0"
 #endif
 #define FS 44100u
 #define HALF_FRAMES 256u
@@ -81,6 +81,13 @@ static void fm1_led_key(uint32_t id, int on) { if (on) host_leds |= (uint64_t)1 
 static uint64_t host_glow;                      /* the dim layer (not in the film log) */
 static void fm1_led_key_glow(uint32_t id, int on) { if (on) host_glow |= (uint64_t)1 << id; else host_glow &= ~((uint64_t)1 << id); }
 static inline int32_t platform_battery_bars(void) { return 4; }
+static inline int platform_usb_active(void) { return 0; }
+static inline int32_t platform_battery_raw(void) { return 630; }
+static inline void fk_ble_load_bond(const uint8_t rand[8], uint16_t ediv, const uint8_t ltk[16]) { (void)rand; (void)ediv; (void)ltk; }
+static inline int fk_ble_take_bond(uint8_t rand[8], uint16_t *ediv, uint8_t ltk[16]) { (void)rand; (void)ediv; (void)ltk; return 0; }
+static const uint8_t flash_ok = 1u, flash_known = 1u;
+static const uint32_t flash_id = 0x856014u;
+static inline void ota_send_msg(uint32_t cmd, const uint8_t *body, uint32_t len) { (void)cmd; (void)body; (void)len; }
 
 /* the screen: 240 x 240 RGB565, as the ST7789 gets it (gfx.c sends the bytes swapped) */
 static uint16_t fb[240 * 240];
@@ -146,7 +153,7 @@ static int blob_save(uint32_t i, const void *p, uint32_t n)
     printf("%6u ms  blob %u saved (%u B)\n", fm1_ms, i, n);
     return 0;
 }
-#define NPSECT 2u
+#define NPSECT 3u
 static uint8_t host_psect[NPSECT][SETTINGS_MAX + 4];
 static int psect_load(uint32_t i, void *p, uint32_t n)
 {
@@ -160,6 +167,37 @@ static int psect_save(uint32_t i, const void *p, uint32_t n)
     host_psect[i][0] = 1;
     memcpy(host_psect[i] + 4, p, n);
     printf("%6u ms  programs %u saved (%u B)\n", fm1_ms, i, n);
+    return 0;
+}
+static uint8_t host_wsect[SETTINGS_MAX + 4];
+static int wsect_load(void *p, uint32_t n)
+{
+    if (host_wsect[0] != 1 || n > SETTINGS_MAX) return -1;
+    memcpy(p, host_wsect + 4, n);
+    return 0;
+}
+static int wsect_save(const void *p, uint32_t n)
+{
+    if (n > SETTINGS_MAX) return -1;
+    host_wsect[0] = 1;
+    memcpy(host_wsect + 4, p, n);
+    printf("%6u ms  waves saved (%u B)\n", fm1_ms, n);
+    return 0;
+}
+#define NBANK 8u
+static uint8_t host_bsect[NBANK][SETTINGS_MAX + 4];
+static int bsect_load(uint32_t i, void *p, uint32_t n)
+{
+    if (i >= NBANK || host_bsect[i][0] != 1 || n > SETTINGS_MAX) return -1;
+    memcpy(p, host_bsect[i] + 4, n);
+    return 0;
+}
+static int bsect_save(uint32_t i, const void *p, uint32_t n)
+{
+    if (i >= NBANK || n > SETTINGS_MAX) return -1;
+    host_bsect[i][0] = 1;
+    memcpy(host_bsect[i] + 4, p, n);
+    printf("%6u ms  bank %u saved (%u B)\n", fm1_ms, i, n);
     return 0;
 }
 

@@ -1,0 +1,340 @@
+name: plugin
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: macOS-Universal
+          - os: windows-latest
+            label: Windows-x64
+          - os: ubuntu-latest
+            label: Linux-x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          S1_VER="$(tr -d '[:space:]' < VERSION)"
+          echo "S1_VER=${S1_VER}" >> "$GITHUB_ENV"
+          echo "Detected version: ${S1_VER}"
+
+      - name: Read version (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ver = (Get-Content -Raw VERSION).Trim()
+          "S1_VER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Detected version: $ver"
+
+      - name: Install Linux JUCE dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libgl-dev pkg-config
+
+      - name: Configure CMake
+        run: cmake -S vst3 -B vst3/build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build (macOS Universal VST3 + AU + Standalone)
+        if: runner.os == 'macOS'
+        run: |
+          cmake --build vst3/build --config Release --parallel --target S1Vave_VST3 S1Vave_AU S1Vave_Standalone
+
+      - name: Build (Windows x64 VST3 + Standalone)
+        if: runner.os == 'Windows'
+        run: |
+          cmake --build vst3/build --config Release --parallel --target S1Vave_VST3 S1Vave_Standalone
+
+      - name: Build (Linux x64 VST3 + Standalone)
+        if: runner.os == 'Linux'
+        run: |
+          cmake --build vst3/build --config Release --parallel --target S1Vave_VST3 S1Vave_Standalone
+
+      - name: Package (macOS Zip + Universal PKG Installer)
+        if: runner.os == 'macOS'
+        run: |
+          rm -rf dist dist_pkg
+          mkdir -p dist dist_pkg/vst3 dist_pkg/au dist_pkg/app
+
+          cp -R vst3/build/S1Vave_artefacts/Release/VST3/S1Vave.vst3 dist/
+          cp -R vst3/build/S1Vave_artefacts/Release/AU/S1Vave.component dist/
+          cp -R vst3/build/S1Vave_artefacts/Release/Standalone/S1Vave.app dist/
+          cp banks/s1vave_factory_v3.fxb dist/
+          cp release_bundles/INSTALL_GUIDE.md dist/
+          cp release_bundles/GUIA_INSTALACION.md dist/
+          cp LICENSE dist/
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent . "../S1Vave-macOS-Universal.zip")
+
+          cp -R vst3/build/S1Vave_artefacts/Release/VST3/S1Vave.vst3 dist_pkg/vst3/
+          cp -R vst3/build/S1Vave_artefacts/Release/AU/S1Vave.component dist_pkg/au/
+          cp -R vst3/build/S1Vave_artefacts/Release/Standalone/S1Vave.app dist_pkg/app/
+
+          pkgbuild --root dist_pkg/vst3 \
+            --identifier com.andrewgg.s1vave.vst3 \
+            --version "${S1_VER}" \
+            --install-location /Library/Audio/Plug-Ins/VST3 \
+            dist_pkg/S1Vave-VST3.pkg
+
+          pkgbuild --root dist_pkg/au \
+            --identifier com.andrewgg.s1vave.au \
+            --version "${S1_VER}" \
+            --install-location /Library/Audio/Plug-Ins/Components \
+            dist_pkg/S1Vave-AU.pkg
+
+          pkgbuild --root dist_pkg/app \
+            --identifier com.andrewgg.s1vave.standalone \
+            --version "${S1_VER}" \
+            --install-location /Applications \
+            dist_pkg/S1Vave-Standalone.pkg
+
+          mkdir -p dist_pkg/resources
+          cp LICENSE dist_pkg/resources/LICENSE.txt
+          sed "s/__VERSION__/${S1_VER}/g" vst3/installer/macos/distribution.xml > dist_pkg/distribution.xml
+          productbuild --distribution dist_pkg/distribution.xml \
+            --package-path dist_pkg \
+            --resources dist_pkg/resources \
+            S1Vave-macOS-Universal.pkg
+
+      - name: Package (Windows Zip + Inno Setup Installer)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force dist, vst3/installer/windows/stage -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path dist, vst3/installer/windows/stage | Out-Null
+
+          # 1. Portable Zip
+          Copy-Item -Recurse "vst3/build/S1Vave_artefacts/Release/VST3/S1Vave.vst3" "dist/"
+          Copy-Item "vst3/build/S1Vave_artefacts/Release/Standalone/S1Vave.exe" "dist/"
+          Copy-Item "vst3/install_vst3.ps1" "dist/"
+          Copy-Item "banks/s1vave_factory_v3.fxb" "dist/"
+          Copy-Item "release_bundles/INSTALL_GUIDE.md" "dist/"
+          Copy-Item "release_bundles/GUIA_INSTALACION.md" "dist/"
+          Copy-Item "LICENSE" "dist/"
+          Compress-Archive -Path "dist/*" -DestinationPath "S1Vave-Windows-x64.zip" -Force
+
+          # 2. Native Inno Setup Installer
+          Copy-Item -Recurse "vst3/build/S1Vave_artefacts/Release/VST3/S1Vave.vst3" "vst3/installer/windows/stage/"
+          Copy-Item "vst3/build/S1Vave_artefacts/Release/Standalone/S1Vave.exe" "vst3/installer/windows/stage/"
+          Copy-Item "banks/s1vave_factory_v3.fxb" "vst3/installer/windows/stage/"
+          Copy-Item "release_bundles/INSTALL_GUIDE.md" "vst3/installer/windows/stage/"
+
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DMyAppVersion=$env:S1_VER" "/O." "vst3/installer/windows/S1Vave-Setup.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package (Linux Tarball + DEB Package)
+        if: runner.os == 'Linux'
+        run: |
+          rm -rf dist deb
+          mkdir -p dist
+
+          # 1. Portable Tarball
+          cp -R vst3/build/S1Vave_artefacts/Release/VST3/S1Vave.vst3 dist/
+          cp vst3/build/S1Vave_artefacts/Release/Standalone/S1Vave dist/
+          cp vst3/installer/linux/install.sh dist/
+          chmod +x dist/install.sh
+          cp banks/s1vave_factory_v3.fxb dist/
+          cp release_bundles/INSTALL_GUIDE.md dist/
+          cp release_bundles/GUIA_INSTALACION.md dist/
+          cp LICENSE dist/
+          tar -czf S1Vave-Linux-x64.tar.gz -C dist .
+
+          # 2. Debian/Ubuntu Package
+          mkdir -p deb/DEBIAN \
+            deb/usr/lib/vst3 \
+            deb/usr/bin \
+            deb/usr/share/applications \
+            deb/usr/share/s1vave \
+            deb/usr/share/doc/s1vave
+
+          cp -R vst3/build/S1Vave_artefacts/Release/VST3/S1Vave.vst3 deb/usr/lib/vst3/
+          cp vst3/build/S1Vave_artefacts/Release/Standalone/S1Vave deb/usr/bin/s1vave
+          chmod 755 deb/usr/bin/s1vave
+          cp banks/s1vave_factory_v3.fxb deb/usr/share/s1vave/
+          cp LICENSE deb/usr/share/doc/s1vave/LICENSE
+
+          cat > deb/usr/share/applications/s1vave.desktop << 'EOF'
+          [Desktop Entry]
+          Name=S1Vave
+          Comment=8-Voice Dual-Oscillator Virtual Analog Synthesizer
+          Exec=/usr/bin/s1vave
+          Terminal=false
+          Type=Application
+          Categories=AudioVideo;Audio;Music;Synthesizer;
+          EOF
+
+          cat > deb/DEBIAN/control << EOF
+          Package: s1vave
+          Version: ${S1_VER}
+          Section: sound
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Andrew GG <https://github.com/AndrewGG88/S1Vave>
+          Description: S1Vave 8-voice dual-oscillator virtual analog synthesizer
+           Native VST3 plugin and standalone app for S1Vave with 1x-4x multi-engine
+           unison, 7 filter models, dual LFOs, 8-stage phaser, and 128 presets.
+          EOF
+
+          dpkg-deb --build --root-owner-group deb S1Vave-Linux-x64.deb
+
+      - name: Upload artifact (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: |
+            S1Vave-macOS-Universal.pkg
+            S1Vave-macOS-Universal.zip
+
+      - name: Upload artifact (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: |
+            S1Vave-Windows-Setup.exe
+            S1Vave-Windows-x64.zip
+
+      - name: Upload artifact (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: |
+            S1Vave-Linux-x64.deb
+            S1Vave-Linux-x64.tar.gz
+
+      - name: Attach to GitHub Release (macOS)
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            S1Vave-macOS-Universal.pkg
+            S1Vave-macOS-Universal.zip
+
+      - name: Attach to GitHub Release (Windows)
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            S1Vave-Windows-Setup.exe
+            S1Vave-Windows-x64.zip
+
+      - name: Attach to GitHub Release (Linux)
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            S1Vave-Linux-x64.deb
+            S1Vave-Linux-x64.tar.gz
+
+  bundles:
+    name: Package Release Bundles
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version
+        run: |
+          S1_VER="$(tr -d '[:space:]' < VERSION)"
+          echo "S1_VER=${S1_VER}" >> "$GITHUB_ENV"
+          echo "Detected version: ${S1_VER}"
+
+      - name: Build platform-independent release bundles
+        run: |
+          set -euo pipefail
+          rm -rf bundle_stage
+          mkdir -p bundle_stage/fw/fm1 bundle_stage/fw/smk37 bundle_stage/banks bundle_stage/manual
+
+          # 1. S1Vave-Hardware-Firmware.zip
+          if [[ -f "docs/firmware/s1vave-${S1_VER}.fwsc" ]]; then
+            cp "docs/firmware/s1vave-${S1_VER}.fwsc" bundle_stage/fw/fm1/
+          fi
+          cp docs/firmware/s1vave.fwsc bundle_stage/fw/fm1/
+
+          for variant in "" "-elite" "-mke"; do
+            if [[ -f "docs/firmware/smk37/s1vave-${S1_VER}-smk37${variant}.fwsc" ]]; then
+              cp "docs/firmware/smk37/s1vave-${S1_VER}-smk37${variant}.fwsc" bundle_stage/fw/smk37/
+            elif [[ -f "docs/firmware/smk37/s1vave-smk37${variant}.fwsc" ]]; then
+              cp "docs/firmware/smk37/s1vave-smk37${variant}.fwsc" bundle_stage/fw/smk37/
+            fi
+          done
+
+          cp tools/fm1_install.py bundle_stage/fw/
+          cp docs/firmware/SHA256SUMS bundle_stage/fw/
+          cp SMK37.md bundle_stage/fw/
+          cp docs/PANEL_GUIDE.md bundle_stage/fw/
+          cp docs/MIDI_CC.md bundle_stage/fw/
+          cp LICENSE bundle_stage/fw/
+          (cd bundle_stage/fw && zip -r "../../S1Vave-Hardware-Firmware.zip" .)
+
+          # 2. s1vave.zip (VIBE FM drag-and-drop package)
+          cp docs/firmware/vibe/s1vave.zip ./s1vave.zip
+
+          # 3. S1Vave-Sound-Banks.zip
+          cp banks/s1vave_factory_v3.fxb bundle_stage/banks/
+          cp banks/README.md bundle_stage/banks/
+          cp LICENSE bundle_stage/banks/
+          (cd bundle_stage/banks && zip -r "../../S1Vave-Sound-Banks.zip" .)
+
+          # 4. S1Vave-Manual-Offline.zip
+          cp docs/S1VAVE_V3_GUIDE.html bundle_stage/manual/
+          cp -R docs/snapshots bundle_stage/manual/
+          cp docs/PANEL_GUIDE.md bundle_stage/manual/
+          cp docs/MIDI_CC.md bundle_stage/manual/
+          cp SMK37.md bundle_stage/manual/
+          cp LICENSE bundle_stage/manual/
+          (cd bundle_stage/manual && zip -r "../../S1Vave-Manual-Offline.zip" .)
+
+          ls -lh S1Vave-Hardware-Firmware.zip s1vave.zip S1Vave-Sound-Banks.zip S1Vave-Manual-Offline.zip
+
+      - name: Upload bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: S1Vave-Bundles
+          path: |
+            S1Vave-Hardware-Firmware.zip
+            s1vave.zip
+            S1Vave-Sound-Banks.zip
+            S1Vave-Manual-Offline.zip
+
+      - name: Attach bundles to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: S1Vave ${{ github.ref_name }}
+          body_path: release_bundles/RELEASE_NOTES_v3.0.md
+          fail_on_unmatched_files: true
+          files: |
+            S1Vave-Hardware-Firmware.zip
+            s1vave.zip
+            S1Vave-Sound-Banks.zip
+            S1Vave-Manual-Offline.zip
