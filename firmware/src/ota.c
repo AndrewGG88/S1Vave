@@ -119,17 +119,21 @@ static uint32_t ota_unpack7(const uint8_t *in, uint32_t n, uint8_t *out, uint32_
     return o;
 }
 
-static uint8_t ota_msg[8 + 128], ota_wire[2 + 160];
+#define OTA_TX_MAX 160u
+#define OTA_WIRE_MAX (2u + ((7u + OTA_TX_MAX) * 8u + 6u) / 7u)   /* 194 B for 160-B body */
+static uint8_t ota_msg[8u + OTA_TX_MAX], ota_wire[OTA_WIRE_MAX];
 static uint8_t ota_dec[OTA_FRAME_MAX];           /* decoded host message */
 
-static int ota_send_msg(uint32_t cmd, const uint8_t *body, uint32_t n)   /* n <= 128 */
+static int ota_send_msg(uint32_t cmd, const uint8_t *body, uint32_t n)   /* n <= OTA_TX_MAX */
 {
     uint32_t i, s = 0, w;
+    if (n > OTA_TX_MAX)
+        return -1;
     ota_msg[0] = 0;
     ota_msg[1] = 0x59;
     ota_msg[2] = (uint8_t)cmd;
     ota_msg[3] = (uint8_t)n;
-    ota_msg[4] = 0;
+    ota_msg[4] = (uint8_t)(n >> 8);
     ota_msg[5] = 0;
     for (i = 0; i < n; i++) {
         ota_msg[6 + i] = body[i];

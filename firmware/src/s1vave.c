@@ -2170,6 +2170,9 @@ static void app_sysex(uint32_t cmd, const uint8_t *body, uint32_t len)
         uint8_t is_live = (body[0] == 0xFFu) || (len >= 2u && body[0] == 0x7Fu && (body[1] & 2u));
         uint32_t s = is_live ? prog : body[0];
         uint8_t pkt[138];
+#ifdef OTA_TX_MAX
+        _Static_assert(sizeof pkt <= OTA_TX_MAX, "0x21 patch pkt exceeds OTA_TX_MAX");
+#endif
         patch_t p;
         if (s >= NPROG) return;
         pkt[0] = is_live ? 0xFFu : (uint8_t)s;
@@ -2246,6 +2249,9 @@ static void app_sysex(uint32_t cmd, const uint8_t *body, uint32_t len)
         uint32_t s_raw = body[0], s = s_raw == 0x7Fu ? set.pat : s_raw, c = body[1];
         uint32_t off = c * PAT_CHUNK_RAW, n;
         uint8_t pkt[3u + PAT_CHUNK_RAW];
+#ifdef OTA_TX_MAX
+        _Static_assert(sizeof pkt <= OTA_TX_MAX, "0x25 pattern pkt exceeds OTA_TX_MAX");
+#endif
         if (s >= NPAT || c >= PAT_CHUNKS) return;
         if (c == 0u || syx_tx_slot != s) {
             if (s == set.pat || s_raw == 0x7Fu) syx_tx_pat = pat;

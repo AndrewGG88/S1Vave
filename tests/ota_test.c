@@ -73,14 +73,32 @@ static void host_reply(const uint8_t *msg, uint32_t n)       /* queue msg as a d
     rx_full = 1;
 }
 
+static uint32_t last_app_cmd, last_app_wire_len, last_app_len;
+static uint8_t last_app_body[256];
+static int last_app_chk_ok;
+
 /* ---- hooks ---- */
 static int ota_wire_send(const uint8_t *p, uint32_t n)
 {
-    uint8_t u[64], m[600];
+    uint8_t u[256], m[600];
     uint32_t d, addr, len, i, s = 0;
     if (p[0] != 0xF0 || p[n - 1] != 0xF7) { printf("bad wire framing\n"); exit(1); }
     d = unpack7h(p + 1, n - 2, u);
     if (u[2] == 0x11) { ident_replies++; return 0; }
+    if (u[2] == 0x21) {
+        uint32_t blen = u[3] | (u[4] << 8) | (u[5] << 16);
+        uint32_t cs = 0;
+        last_app_cmd = u[2];
+        last_app_wire_len = n;
+        last_app_len = blen;
+        for (i = 0; i < blen && i < sizeof last_app_body; i++) {
+            last_app_body[i] = u[6 + i];
+            cs += u[6 + i];
+        }
+        last_app_chk_ok = (u[0] == 0 && u[1] == 0x59 && d == 7u + blen &&
+                           blen <= sizeof last_app_body && (uint8_t)~cs == u[6 + blen]);
+        return 0;
+    }
     if (d != 15 || u[2] != 0x30) { printf("unexpected device msg cmd %02x len %u\n", u[2], d); exit(1); }
     addr = u[7] | u[8] << 8 | u[9] << 16 | (uint32_t)u[10] << 24;
     len = u[11] | u[12] << 8 | u[13] << 16;
@@ -247,6 +265,25 @@ int main(int argc, char **argv)
         mute_after = total - 1;                            /* answer everything but the confirmation */
         rc = ota_session();
         bad += check("no 'success' -> -13, no commit, area clean", rc == -13 && !committed && area_erased());
+    }
+
+    /* 138-byte patch reply (cmd 0x21) fits safely; oversize body is rejected */
+    {
+        uint8_t body138[OTA_TX_MAX + 1u];
+        int tx_rc;
+        for (i = 0; i < sizeof body138; i++)
+            body138[i] = (uint8_t)(i * 3u + 17u);
+        last_app_cmd = 0;
+        last_app_wire_len = 0;
+        last_app_len = 0;
+        last_app_chk_ok = 0;
+        tx_rc = ota_send_msg(0x21u, body138, 138u);
+        bad += check("138-byte cmd 0x21 reply fits (wire 168 B, checksum ok)",
+                     tx_rc == 0 && last_app_cmd == 0x21u && last_app_wire_len == 168u &&
+                     last_app_len == 138u && last_app_chk_ok &&
+                     !memcmp(last_app_body, body138, 138u));
+        tx_rc = ota_send_msg(0x21u, body138, OTA_TX_MAX + 1u);
+        bad += check("oversize cmd 0x21 (> OTA_TX_MAX) rejected", tx_rc < 0);
     }
 
     printf("%s\n", bad ? "OTA TEST FAILED" : "ota test passed");
