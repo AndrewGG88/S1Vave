@@ -1,6 +1,6 @@
 ; Inno Setup Script for S1Vave Native Plugin (VST3 + Standalone + Factory Sound Bank)
 #ifndef MyAppVersion
-  #define MyAppVersion "3.0"
+  #define MyAppVersion "3.0.1"
 #endif
 
 [Setup]
