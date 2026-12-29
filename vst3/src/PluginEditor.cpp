@@ -36,7 +36,7 @@ void S2VaveAudioProcessorEditor::RackContent::paint(juce::Graphics& g)
 S2VaveAudioProcessorEditor::KnobItem& S2VaveAudioProcessorEditor::addKnob(const char* paramId, const char* title, juce::Colour accent)
 {
     auto item = std::make_unique<KnobItem>();
-    item->slider = std::make_unique<juce::Slider>();
+    item->slider = std::make_unique<KnobSlider>();
     item->slider->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     item->slider->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 58, 14);
     item->slider->setColour(juce::Slider::rotarySliderFillColourId, accent);
@@ -256,10 +256,21 @@ S2VaveAudioProcessorEditor::S2VaveAudioProcessorEditor(S2VaveAudioProcessor& p)
     addAndMakeVisible(volLbl);
     addAndMakeVisible(volSlider);
 
-    /* Scrollable Rack */
-    viewport.setViewedComponent(&rack, false);
-    viewport.setScrollBarsShown(true, false);
-    addAndMakeVisible(viewport);
+    /* Main Rack (Zero-Scroll with 3-Tab Lower Deck) */
+    addAndMakeVisible(rack);
+
+    auto setupTab = [this](juce::TextButton& b, int idx) {
+        b.setClickingTogglesState(true);
+        b.setRadioGroupId(9001);
+        b.setColour(juce::TextButton::buttonOnColourId, S2Col::teal);
+        b.setColour(juce::TextButton::textColourOnId, juce::Colour(0xff111111));
+        b.onClick = [this, idx] { setLowerTab(idx); };
+        rack.addAndMakeVisible(b);
+    };
+    setupTab(tabVoiceBtn, TabVoiceSync);
+    setupTab(tabDrawBtn, TabDrawChop);
+    setupTab(tabSeqBtn, TabSequencer);
+    tabVoiceBtn.setToggleState(true, juce::dontSendNotification);
 
     /* Panel 1: OSC 1 & SUB */
     cRange     = &addChoice("range");
@@ -483,10 +494,11 @@ S2VaveAudioProcessorEditor::S2VaveAudioProcessorEditor(S2VaveAudioProcessor& p)
     addAndMakeVisible(keyboardBar);
 
     setResizable(true, true);
-    setResizeLimits(880, 580, 1600, 1080);
-    setSize(1160, 780);
+    setResizeLimits(940, 720, 1600, 1080);
+    setSize(1180, 780);
 
     refreshHeader();
+    setLowerTab(TabVoiceSync);
     startTimerHz(30);
 }
 
@@ -545,11 +557,13 @@ void S2VaveAudioProcessorEditor::paint(juce::Graphics& g)
     g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
     g.drawText("V3.0", 242, 11, 34, 22, juce::Justification::centredLeft);
 
-    /* Unison pill backdrop in Header Row 1 */
+    /* Unison pill backdrop in Header Row 1 (dynamically widened) */
+    const int uniX = 276;
+    const int uniW = juce::jmax(396, getWidth() - 256 - uniX);
     g.setColour(juce::Colours::black.withAlpha(0.32f));
-    g.fillRoundedRectangle(278.0f, 9.0f, 356.0f, 26.0f, 4.0f);
+    g.fillRoundedRectangle(static_cast<float>(uniX), 9.0f, static_cast<float>(uniW), 26.0f, 4.0f);
     g.setColour(juce::Colours::white.withAlpha(0.08f));
-    g.drawRoundedRectangle(278.0f, 9.0f, 356.0f, 26.0f, 4.0f, 1.0f);
+    g.drawRoundedRectangle(static_cast<float>(uniX), 9.0f, static_cast<float>(uniW), 26.0f, 4.0f, 1.0f);
 
     /* Transpose pill backdrop in Header Row 1 */
     auto tp = juce::Rectangle<float>(static_cast<float>(getWidth() - 246), 9.0f, 102.0f, 26.0f);
@@ -572,13 +586,20 @@ void S2VaveAudioProcessorEditor::resized()
     brandLbl.setBounds(18, 9, 118, 26);
     badgeLbl.setBounds(142, 13, 94, 18);
 
-    uniTitleLbl.setBounds(284, 11, 46, 22);
-    uniVoicesBox.setBounds(332, 11, 46, 22);
-    uniDetLbl.setBounds(380, 11, 22, 22);
-    uniDetSlider.setBounds(404, 11, 84, 22);
-    uniSprLbl.setBounds(492, 11, 20, 22);
-    uniSprSlider.setBounds(514, 11, 64, 22);
-    uniFreeBtn.setBounds(582, 11, 48, 22);
+    const int uniX = 276;
+    const int uniW = juce::jmax(396, w - 256 - uniX);
+    const int fixedW = 6 + 48 + 4 + 62 + 6 + 28 + 2 + 6 + 28 + 2 + 6 + 56 + 4;
+    const int sliderArea = juce::jmax(100, uniW - fixedW);
+    const int detW = sliderArea / 2;
+    const int sprW = sliderArea - detW;
+    int ux = uniX + 6;
+    uniTitleLbl.setBounds(ux, 11, 48, 22);  ux += 48 + 4;
+    uniVoicesBox.setBounds(ux, 11, 62, 22); ux += 62 + 6;
+    uniDetLbl.setBounds(ux, 11, 28, 22);    ux += 28 + 2;
+    uniDetSlider.setBounds(ux, 11, detW, 22); ux += detW + 6;
+    uniSprLbl.setBounds(ux, 11, 28, 22);    ux += 28 + 2;
+    uniSprSlider.setBounds(ux, 11, sprW, 22); ux += sprW + 6;
+    uniFreeBtn.setBounds(uniX + uniW - 60, 11, 56, 22);
 
     transpDn.setBounds(w - 242, 11, 22, 22);
     transpLbl.setBounds(w - 218, 11, 46, 22);
@@ -597,20 +618,72 @@ void S2VaveAudioProcessorEditor::resized()
     saveBtn.setBounds(642, 45, 52, 24);
 
     /* Footer keyboard */
-    int kbH = 112;
+    int kbH = 98;
     keyboardBar.setBounds(0, h - kbH, w, kbH);
 
-    /* Scrollable rack */
-    viewport.setBounds(0, 79, w, h - 79 - kbH);
-    int rackW = w - (viewport.isVerticalScrollBarShown() ? 14 : 12);
-    layoutRack(juce::jmax(860, rackW));
+    /* Main rack (zero-scroll) */
+    int rackH = juce::jmax(520, h - 78 - kbH);
+    rack.setBounds(0, 78, w, rackH);
+    layoutRack(w, rackH);
 }
 
-void S2VaveAudioProcessorEditor::layoutRack(int rackW)
+void S2VaveAudioProcessorEditor::setLowerTab(int tab)
+{
+    activeLowerTab = juce::jlimit(0, 2, tab);
+    tabVoiceBtn.setToggleState(activeLowerTab == TabVoiceSync, juce::dontSendNotification);
+    tabDrawBtn.setToggleState(activeLowerTab == TabDrawChop, juce::dontSendNotification);
+    tabSeqBtn.setToggleState(activeLowerTab == TabSequencer, juce::dontSendNotification);
+
+    const bool showVoice = (activeLowerTab == TabVoiceSync);
+    const bool showDraw  = (activeLowerTab == TabDrawChop);
+    const bool showSeq   = (activeLowerTab == TabSequencer);
+
+    auto setChoiceVis = [](ChoiceItem* c, bool v) {
+        if (!c) return;
+        c->box->setVisible(v);
+        if (c->label) c->label->setVisible(v);
+    };
+    auto setKnobVis = [](KnobItem* k, bool v) {
+        if (!k) return;
+        k->slider->setVisible(v);
+        k->label->setVisible(v);
+    };
+
+    /* Tab 0: Voice, Chord & Sync */
+    setChoiceVis(cPolyMode, showVoice);
+    setChoiceVis(cPortaMode, showVoice);
+    setKnobVis(kPortaTime, showVoice);
+    for (auto* t : {tChordSw2, tChordSw3, tChordSw4}) if (t) t->btn->setVisible(showVoice);
+    for (auto* k : {kChordKs2, kChordKs3, kChordKs4}) setKnobVis(k, showVoice);
+    for (auto* b : {&chMajBtn, &chMinBtn, &chMaj7Btn, &chMin7Btn, &ch5thBtn, &chOctBtn}) b->setVisible(showVoice);
+    for (auto* b : {&fxpSaveBtn, &fxbSaveBtn, &fxLoadBtn, &fm1GrabBtn, &fm1SendBtn, &fm1GrabAllBtn, &fm1SendAllBtn,
+                    &seqGrabBtn, &seqSendBtn, &seqSaveBtn, &seqLoadBtn, &midExpBtn})
+        b->setVisible(showVoice);
+
+    /* Tab 1: OSC Draw & Chop */
+    setChoiceVis(cDrawSw, showDraw);
+    setKnobVis(kDrawMult, showDraw);
+    drawComp.setVisible(showDraw);
+    for (auto* b : {&drawSaw, &drawSqr, &drawTri, &drawRnd, &drawClr}) b->setVisible(showDraw);
+    chopTgtBox.setVisible(showDraw);
+    setKnobVis(kChopOvtn, showDraw);
+    setKnobVis(kChopComb, showDraw);
+    chopComp.setVisible(showDraw);
+    for (auto* b : {&chopAll, &chopAlt, &chopOdd, &chopQtr, &chopClr}) b->setVisible(showDraw);
+
+    /* Tab 2: 64-Step Sequencer */
+    seqPanel.setVisible(showSeq);
+
+    if (rack.getWidth() > 0 && rack.getHeight() > 0)
+        layoutRack(rack.getWidth(), rack.getHeight());
+    rack.repaint();
+}
+
+void S2VaveAudioProcessorEditor::layoutRack(int rackW, int rackH)
 {
     rack.panels.clear();
     const int pad = 8;
-    const int gap = 8;
+    const int gap = 6;
     int col3 = (rackW - pad * 2 - gap * 2) / 3;
     int x0 = pad, x1 = pad + col3 + gap, x2 = pad + (col3 + gap) * 2;
 
@@ -626,7 +699,7 @@ void S2VaveAudioProcessorEditor::layoutRack(int rackW)
     };
 
     /* Row 1: OSC 1, OSC 2, FILTER */
-    int r1y = 6, r1h = 182;
+    int r1y = 4, r1h = 172;
     rack.panels.push_back({{x0, r1y, col3, r1h}, "OSC 1 & SUB", S2Col::teal});
     rack.panels.push_back({{x1, r1y, col3, r1h}, "OSC 2 & MOD", S2Col::blue});
     rack.panels.push_back({{x2, r1y, col3, r1h}, "FILTER", S2Col::orange});
@@ -634,42 +707,42 @@ void S2VaveAudioProcessorEditor::layoutRack(int rackW)
     {
         int kw = (col3 - 16) / 4;
         placeChoice(cRange, x0 + col3 - 78, r1y + 4, 70, 19);
-        placeKnob(kSaw, x0 + 8, r1y + 32, kw, 66);
-        placeKnob(kPulse, x0 + 8 + kw, r1y + 32, kw, 66);
-        placeKnob(kPwm, x0 + 8 + kw * 2, r1y + 32, kw, 66);
-        placeChoice(cPwmSrc, x0 + 10 + kw * 3, r1y + 42, kw - 4, 22);
-        placeKnob(kSub, x0 + 8, r1y + 104, kw, 66);
-        placeChoice(cSubType, x0 + 10 + kw, r1y + 114, kw - 4, 22);
-        placeKnob(kNoise, x0 + 8 + kw * 2, r1y + 104, kw, 66);
-        placeChoice(cNoiseMode, x0 + 10 + kw * 3, r1y + 104, kw - 4, 20);
-        placeKnob(kFine, x0 + 8 + kw * 3, r1y + 136, kw, 42);
+        placeKnob(kSaw, x0 + 8, r1y + 31, kw, 62);
+        placeKnob(kPulse, x0 + 8 + kw, r1y + 31, kw, 62);
+        placeKnob(kPwm, x0 + 8 + kw * 2, r1y + 31, kw, 62);
+        placeChoice(cPwmSrc, x0 + 10 + kw * 3, r1y + 40, kw - 4, 22);
+        placeKnob(kSub, x0 + 8, r1y + 99, kw, 62);
+        placeChoice(cSubType, x0 + 10 + kw, r1y + 108, kw - 4, 22);
+        placeKnob(kNoise, x0 + 8 + kw * 2, r1y + 99, kw, 62);
+        placeChoice(cNoiseMode, x0 + 10 + kw * 3, r1y + 96, kw - 4, 19);
+        placeKnob(kFine, x0 + 8 + kw * 3, r1y + 127, kw, 42);
     }
     {
         int kw = (col3 - 16) / 4;
         tSync->btn->setBounds(x1 + col3 - 146, r1y + 4, 54, 19);
         placeChoice(cOsc2Wave, x1 + col3 - 86, r1y + 4, 78, 19);
-        placeKnob(kOsc2Lvl, x1 + 8, r1y + 32, kw, 66);
-        placeKnob(kOsc2Shape, x1 + 8 + kw, r1y + 32, kw, 66);
-        placeKnob(kOsc2Semi, x1 + 8 + kw * 2, r1y + 32, kw, 66);
-        placeKnob(kOsc2Det, x1 + 8 + kw * 3, r1y + 32, kw, 66);
-        placeKnob(kFm, x1 + 8, r1y + 104, kw, 66);
-        placeKnob(kRing, x1 + 8 + kw, r1y + 104, kw, 66);
-        placeKnob(kSpread, x1 + 8 + kw * 2, r1y + 104, kw, 66);
-        placeKnob(kDetune, x1 + 8 + kw * 3, r1y + 104, kw, 66);
+        placeKnob(kOsc2Lvl, x1 + 8, r1y + 31, kw, 62);
+        placeKnob(kOsc2Shape, x1 + 8 + kw, r1y + 31, kw, 62);
+        placeKnob(kOsc2Semi, x1 + 8 + kw * 2, r1y + 31, kw, 62);
+        placeKnob(kOsc2Det, x1 + 8 + kw * 3, r1y + 31, kw, 62);
+        placeKnob(kFm, x1 + 8, r1y + 99, kw, 62);
+        placeKnob(kRing, x1 + 8 + kw, r1y + 99, kw, 62);
+        placeKnob(kSpread, x1 + 8 + kw * 2, r1y + 99, kw, 62);
+        placeKnob(kDetune, x1 + 8 + kw * 3, r1y + 99, kw, 62);
     }
     {
         int kw = (col3 - 16) / 5;
         placeChoice(cFltColor, x2 + col3 - 82, r1y + 4, 74, 19);
-        placeKnob(kCut, x2 + 8, r1y + 32, kw, 66);
-        placeKnob(kReso, x2 + 8 + kw, r1y + 32, kw, 66);
-        placeKnob(kFenv, x2 + 8 + kw * 2, r1y + 32, kw, 66);
-        placeKnob(kKeyTrk, x2 + 8 + kw * 3, r1y + 32, kw, 66);
-        placeKnob(kFltBend, x2 + 8 + kw * 4, r1y + 32, kw, 66);
-        fltCurve.setBounds(x2 + 10, r1y + 106, col3 - 20, 68);
+        placeKnob(kCut, x2 + 8, r1y + 31, kw, 62);
+        placeKnob(kReso, x2 + 8 + kw, r1y + 31, kw, 62);
+        placeKnob(kFenv, x2 + 8 + kw * 2, r1y + 31, kw, 62);
+        placeKnob(kKeyTrk, x2 + 8 + kw * 3, r1y + 31, kw, 62);
+        placeKnob(kFltBend, x2 + 8 + kw * 4, r1y + 31, kw, 62);
+        fltCurve.setBounds(x2 + 10, r1y + 100, col3 - 20, 64);
     }
 
     /* Row 2: ENV, LFO 1&2, FX */
-    int r2y = r1y + r1h + gap, r2h = 262;
+    int r2y = r1y + r1h + gap, r2h = 244;
     rack.panels.push_back({{x0, r2y, col3, r2h}, "ENVELOPE (ADSR)", S2Col::teal});
     rack.panels.push_back({{x1, r2y, col3, r2h}, "LFO 1 & 2 (MOD)", S2Col::blue});
     rack.panels.push_back({{x2, r2y, col3, r2h}, "EFFECTS & PHASER", S2Col::orange});
@@ -678,75 +751,86 @@ void S2VaveAudioProcessorEditor::layoutRack(int rackW)
         int kw = (col3 - 16) / 4;
         placeChoice(cAmpMode, x0 + col3 - 134, r2y + 4, 58, 19);
         placeChoice(cEnvTrg, x0 + col3 - 72, r2y + 4, 64, 19);
-        placeKnob(kAtt, x0 + 8, r2y + 33, kw, 70);
-        placeKnob(kDec, x0 + 8 + kw, r2y + 33, kw, 70);
-        placeKnob(kSus, x0 + 8 + kw * 2, r2y + 33, kw, 70);
-        placeKnob(kRel, x0 + 8 + kw * 3, r2y + 33, kw, 70);
-        envCurve.setBounds(x0 + 10, r2y + 114, col3 - 20, 138);
+        placeKnob(kAtt, x0 + 8, r2y + 31, kw, 66);
+        placeKnob(kDec, x0 + 8 + kw, r2y + 31, kw, 66);
+        placeKnob(kSus, x0 + 8 + kw * 2, r2y + 31, kw, 66);
+        placeKnob(kRel, x0 + 8 + kw * 3, r2y + 31, kw, 66);
+        envCurve.setBounds(x0 + 10, r2y + 106, col3 - 20, 130);
     }
     {
         int kw = (col3 - 16) / 5;
         placeChoice(cLfoWave, x1 + col3 - 78, r2y + 4, 70, 19);
-        placeKnob(kLfoRate, x1 + 8, r2y + 32, kw, 64);
-        placeKnob(kLfoPitch, x1 + 8 + kw, r2y + 32, kw, 64);
-        placeKnob(kLfoFlt, x1 + 8 + kw * 2, r2y + 32, kw, 64);
-        placeKnob(kLfoMod, x1 + 8 + kw * 3, r2y + 32, kw, 64);
-        placeKnob(kOscBend, x1 + 8 + kw * 4, r2y + 32, kw, 64);
+        placeKnob(kLfoRate, x1 + 8, r2y + 30, kw, 60);
+        placeKnob(kLfoPitch, x1 + 8 + kw, r2y + 30, kw, 60);
+        placeKnob(kLfoFlt, x1 + 8 + kw * 2, r2y + 30, kw, 60);
+        placeKnob(kLfoMod, x1 + 8 + kw * 3, r2y + 30, kw, 60);
+        placeKnob(kOscBend, x1 + 8 + kw * 4, r2y + 30, kw, 60);
 
         int bw = (col3 - 24) / 3;
-        tLfoSync->btn->setBounds(x1 + 8, r2y + 100, bw, 20);
-        tLfoTrig->btn->setBounds(x1 + 12 + bw, r2y + 100, bw, 20);
-        tLfoFast->btn->setBounds(x1 + 16 + bw * 2, r2y + 100, bw, 20);
+        tLfoSync->btn->setBounds(x1 + 8, r2y + 93, bw, 19);
+        tLfoTrig->btn->setBounds(x1 + 12 + bw, r2y + 93, bw, 19);
+        tLfoFast->btn->setBounds(x1 + 16 + bw * 2, r2y + 93, bw, 19);
 
-        placeChoice(cMod2Wave, x1 + 8, r2y + 128, kw, 20);
-        placeKnob(kMod2Rate, x1 + 8 + kw, r2y + 124, kw, 62);
-        placeChoice(cMod2Tgt, x1 + 8 + kw * 2, r2y + 128, kw + 8, 20);
-        placeKnob(kMod2Amt, x1 + 16 + kw * 3, r2y + 124, kw - 4, 62);
-        placeChoice(cMod2Pol, x1 + 12 + kw * 4, r2y + 128, kw - 4, 20);
-        lfoCurve.setBounds(x1 + 10, r2y + 193, col3 - 20, 60);
+        placeChoice(cMod2Wave, x1 + 8, r2y + 122, kw, 20);
+        placeKnob(kMod2Rate, x1 + 8 + kw, r2y + 117, kw, 58);
+        placeChoice(cMod2Tgt, x1 + 8 + kw * 2, r2y + 122, kw + 8, 20);
+        placeKnob(kMod2Amt, x1 + 16 + kw * 3, r2y + 117, kw - 4, 58);
+        placeChoice(cMod2Pol, x1 + 12 + kw * 4, r2y + 122, kw - 4, 20);
+        lfoCurve.setBounds(x1 + 10, r2y + 180, col3 - 20, 56);
     }
     {
         int kw = (col3 - 16) / 5;
         ecoBtn.setBounds(x2 + col3 - 150, r2y + 4, 72, 19);
         placeChoice(cChoMode, x2 + col3 - 74, r2y + 4, 66, 19);
-        placeKnob(kDlyTime, x2 + 8, r2y + 32, kw, 62);
-        placeKnob(kDlyLvl, x2 + 8 + kw, r2y + 32, kw, 62);
-        placeKnob(kDlyFb, x2 + 8 + kw * 2, r2y + 32, kw, 62);
-        placeChoice(cDlySync, x2 + 10 + kw * 3, r2y + 48, kw - 2, 20);
-        placeKnob(kRevTime, x2 + 8 + kw * 4, r2y + 32, kw, 62);
+        placeKnob(kDlyTime, x2 + 8, r2y + 28, kw, 54);
+        placeKnob(kDlyLvl, x2 + 8 + kw, r2y + 28, kw, 54);
+        placeKnob(kDlyFb, x2 + 8 + kw * 2, r2y + 28, kw, 54);
+        placeChoice(cDlySync, x2 + 10 + kw * 3, r2y + 40, kw - 2, 19);
+        placeKnob(kRevTime, x2 + 8 + kw * 4, r2y + 28, kw, 54);
 
-        placeKnob(kRevLvl, x2 + 8, r2y + 98, kw, 56);
-        placeKnob(kRevPre, x2 + 8 + kw, r2y + 98, kw, 56);
-        placeChoice(cRevType, x2 + 10 + kw * 2, r2y + 106, kw + 2, 20);
-        placeChoice(cFxMode, x2 + 12 + kw * 3 + 2, r2y + 106, kw - 4, 20);
-        placeKnob(kFxAmt, x2 + 8 + kw * 4, r2y + 98, kw, 56);
+        placeKnob(kRevLvl, x2 + 8, r2y + 84, kw, 52);
+        placeKnob(kRevPre, x2 + 8 + kw, r2y + 84, kw, 52);
+        placeChoice(cRevType, x2 + 10 + kw * 2, r2y + 92, kw + 2, 19);
+        placeChoice(cFxMode, x2 + 12 + kw * 3 + 2, r2y + 92, kw - 4, 19);
+        placeKnob(kFxAmt, x2 + 8 + kw * 4, r2y + 84, kw, 52);
 
-        placeKnob(kFxMix, x2 + 8, r2y + 154, kw, 50);
-        placeChoice(cPhrType, x2 + 10 + kw, r2y + 162, kw + 4, 20);
-        placeChoice(cPhrStage, x2 + 14 + kw * 2 + 4, r2y + 162, kw - 6, 20);
-        placeKnob(kPhrMix, x2 + 8 + kw * 3 + 4, r2y + 154, kw - 2, 50);
-        placeKnob(kPhrRate, x2 + 8 + kw * 4 + 2, r2y + 154, kw - 2, 50);
+        placeKnob(kFxMix, x2 + 8, r2y + 138, kw, 50);
+        placeChoice(cPhrType, x2 + 10 + kw, r2y + 146, kw + 4, 19);
+        placeChoice(cPhrStage, x2 + 14 + kw * 2 + 4, r2y + 146, kw - 6, 19);
+        placeKnob(kPhrMix, x2 + 8 + kw * 3 + 4, r2y + 138, kw - 2, 50);
+        placeKnob(kPhrRate, x2 + 8 + kw * 4 + 2, r2y + 138, kw - 2, 50);
 
         int pw = (col3 - 16) / 4;
-        placeKnob(kPhrMod, x2 + 8, r2y + 206, pw, 50);
-        placeKnob(kPhrFb, x2 + 8 + pw, r2y + 206, pw, 50);
-        placeKnob(kPhrFreq, x2 + 8 + pw * 2, r2y + 206, pw, 50);
-        placeKnob(kPhrSpread, x2 + 8 + pw * 3, r2y + 206, pw, 50);
+        placeKnob(kPhrMod, x2 + 8, r2y + 190, pw, 50);
+        placeKnob(kPhrFb, x2 + 8 + pw, r2y + 190, pw, 50);
+        placeKnob(kPhrFreq, x2 + 8 + pw * 2, r2y + 190, pw, 50);
+        placeKnob(kPhrSpread, x2 + 8 + pw * 3, r2y + 190, pw, 50);
     }
 
-    /* Row 2B: VOICE & CHORD */
-    int r2by = r2y + r2h + gap, r2bh = 92;
-    rack.panels.push_back({{pad, r2by, rackW - pad * 2, r2bh}, "VOICE & CHORD", S2Col::blue});
+    /* Tab Bar Strip */
+    int tabY = r2y + r2h + gap, tabH = 24;
+    tabVoiceBtn.setBounds(pad, tabY, 176, tabH);
+    tabDrawBtn.setBounds(pad + 182, tabY, 146, tabH);
+    tabSeqBtn.setBounds(pad + 334, tabY, 146, tabH);
+    ioStatusLbl.setBounds(pad + 488, tabY, juce::jmax(100, rackW - pad - (pad + 488)), tabH);
+
+    /* Lower Deck (switches cleanly between 3 tabs, zero scrolling) */
+    int deckY = tabY + tabH + 4;
+    int deckH = juce::jmax(138, rackH - deckY - 6);
+
+    if (activeLowerTab == TabVoiceSync)
     {
-        int vy = r2by + 30;
-        placeChoice(cPolyMode,  pad + 10,  vy + 8, 84, 22);
-        placeChoice(cPortaMode, pad + 100, vy + 8, 84, 22);
-        placeKnob(kPortaTime,   pad + 190, vy,     64, 58);
+        int vcH = 82;
+        rack.panels.push_back({{pad, deckY, rackW - pad * 2, vcH}, "VOICE & CHORD", S2Col::blue});
+        int vy = deckY + 26;
+        placeChoice(cPolyMode,  pad + 10,  vy + 8, 84, 21);
+        placeChoice(cPortaMode, pad + 100, vy + 8, 84, 21);
+        placeKnob(kPortaTime,   pad + 190, vy,     64, 54);
 
         int cx = pad + 268;
         auto placeChordVoice = [&](ToggleItem* t, KnobItem* k) {
-            t->btn->setBounds(cx, vy + 18, 40, 22);
-            placeKnob(k, cx + 44, vy, 64, 58);
+            t->btn->setBounds(cx, vy + 18, 40, 21);
+            placeKnob(k, cx + 44, vy, 64, 54);
             cx += 112;
         };
         placeChordVoice(tChordSw2, kChordKs2);
@@ -757,54 +841,58 @@ void S2VaveAudioProcessorEditor::layoutRack(int rackW)
         int px = rackW - pad - 10 - (bw * 6 + bg * 5);
         for (auto* b : {&chMajBtn, &chMinBtn, &chMaj7Btn, &chMin7Btn, &ch5thBtn, &chOctBtn})
         {
-            b->setBounds(px, vy + 18, bw, 22);
+            b->setBounds(px, vy + 18, bw, 21);
             px += bw + bg;
         }
-    }
 
-    /* Row 3: OSC DRAW & OSC CHOP */
-    int r3y = r2by + r2bh + gap, r3h = 136;
-    int col2 = (rackW - pad * 2 - gap) / 2;
-    rack.panels.push_back({{x0, r3y, col2, r3h}, "OSC DRAW (16-STEP WAVE)", S2Col::teal});
-    rack.panels.push_back({{x0 + col2 + gap, r3y, col2, r3h}, "OSC CHOP (HARMONIC MASK)", S2Col::orange});
+        int syncY = deckY + vcH + 4;
+        int syncH = juce::jmax(50, deckH - vcH - 4);
+        rack.panels.push_back({{pad, syncY, rackW - pad * 2, syncH}, "PATCH, SEQUENCE & FM-1 SYNC", S2Col::teal});
+        int by = syncY + 27, bh = 22;
+        int innerW = rackW - pad * 2 - 20;
+        const int totalBtns = 12;
+        const int bGap = 4;
+        int uniBw = (innerW - bGap * (totalBtns - 1)) / totalBtns;
+        int bx = pad + 10;
+        for (auto* b : {&fxpSaveBtn, &fxbSaveBtn, &fxLoadBtn, &fm1GrabBtn, &fm1SendBtn, &fm1GrabAllBtn, &fm1SendAllBtn,
+                        &seqGrabBtn, &seqSendBtn, &seqSaveBtn, &seqLoadBtn, &midExpBtn})
+        {
+            b->setBounds(bx, by, uniBw, bh);
+            bx += uniBw + bGap;
+        }
+    }
+    else if (activeLowerTab == TabDrawChop)
     {
-        placeChoice(cDrawSw, x0 + 180, r3y + 4, 74, 19);
-        placeKnob(kDrawMult, x0 + 10, r3y + 30, 56, 46);
-        drawSaw.setBounds(x0 + col2 - 208, r3y + 4, 38, 19);
-        drawSqr.setBounds(x0 + col2 - 167, r3y + 4, 38, 19);
-        drawTri.setBounds(x0 + col2 - 126, r3y + 4, 38, 19);
-        drawRnd.setBounds(x0 + col2 - 85, r3y + 4, 38, 19);
-        drawClr.setBounds(x0 + col2 - 44, r3y + 4, 38, 19);
-        drawComp.setBounds(x0 + 8, r3y + 80, col2 - 16, 48);
+        int col2 = (rackW - pad * 2 - gap) / 2;
+        rack.panels.push_back({{x0, deckY, col2, deckH}, "OSC DRAW (16-STEP WAVE)", S2Col::teal});
+        rack.panels.push_back({{x0 + col2 + gap, deckY, col2, deckH}, "OSC CHOP (HARMONIC MASK)", S2Col::orange});
+        {
+            placeChoice(cDrawSw, x0 + 180, deckY + 4, 74, 19);
+            placeKnob(kDrawMult, x0 + 10, deckY + 30, 56, 46);
+            drawSaw.setBounds(x0 + col2 - 208, deckY + 4, 38, 19);
+            drawSqr.setBounds(x0 + col2 - 167, deckY + 4, 38, 19);
+            drawTri.setBounds(x0 + col2 - 126, deckY + 4, 38, 19);
+            drawRnd.setBounds(x0 + col2 - 85, deckY + 4, 38, 19);
+            drawClr.setBounds(x0 + col2 - 44, deckY + 4, 38, 19);
+            drawComp.setBounds(x0 + 8, deckY + 80, col2 - 16, juce::jmax(48, deckH - 88));
+        }
+        {
+            int cx = x0 + col2 + gap;
+            chopTgtBox.setBounds(cx + 190, deckY + 4, 68, 19);
+            placeKnob(kChopOvtn, cx + 10, deckY + 30, 56, 46);
+            placeKnob(kChopComb, cx + 72, deckY + 30, 56, 46);
+            chopAll.setBounds(cx + col2 - 208, deckY + 4, 38, 19);
+            chopAlt.setBounds(cx + col2 - 167, deckY + 4, 38, 19);
+            chopOdd.setBounds(cx + col2 - 126, deckY + 4, 38, 19);
+            chopQtr.setBounds(cx + col2 - 85, deckY + 4, 38, 19);
+            chopClr.setBounds(cx + col2 - 44, deckY + 4, 38, 19);
+            chopComp.setBounds(cx + 8, deckY + 80, col2 - 16, juce::jmax(48, deckH - 88));
+        }
     }
+    else
     {
-        int cx = x0 + col2 + gap;
-        chopTgtBox.setBounds(cx + 190, r3y + 4, 68, 19);
-        placeKnob(kChopOvtn, cx + 10, r3y + 30, 56, 46);
-        placeKnob(kChopComb, cx + 72, r3y + 30, 56, 46);
-        chopAll.setBounds(cx + col2 - 208, r3y + 4, 38, 19);
-        chopAlt.setBounds(cx + col2 - 167, r3y + 4, 38, 19);
-        chopOdd.setBounds(cx + col2 - 126, r3y + 4, 38, 19);
-        chopQtr.setBounds(cx + col2 - 85, r3y + 4, 38, 19);
-        chopClr.setBounds(cx + col2 - 44, r3y + 4, 38, 19);
-        chopComp.setBounds(cx + 8, r3y + 80, col2 - 16, 48);
+        seqPanel.setBounds(pad, deckY, rackW - pad * 2, deckH);
     }
-
-    /* Row 4: STEP SEQUENCER */
-    int r4y = r3y + r3h + gap, r4h = 136;
-    seqPanel.setBounds(pad, r4y, rackW - pad * 2, r4h);
-
-    /* Row 5: PATCH, SEQ & FM-1 SYNC */
-    int r5y = r4y + r4h + gap, r5h = 60;
-    rack.panels.push_back({{pad, r5y, rackW - pad * 2, r5h}, "PATCH, SEQUENCE & FM-1 SYNC", S2Col::teal});
-    int bx = pad + 10, by = r5y + 31, bh = 22;
-    auto placeBtn = [&](juce::TextButton& b, int bw) { b.setBounds(bx, by, bw, bh); bx += bw + 4; };
-    placeBtn(fxpSaveBtn, 66); placeBtn(fxbSaveBtn, 66); placeBtn(fxLoadBtn, 72);
-    placeBtn(fm1GrabBtn, 68); placeBtn(fm1SendBtn, 68); placeBtn(fm1GrabAllBtn, 64); placeBtn(fm1SendAllBtn, 64);
-    placeBtn(seqGrabBtn, 66); placeBtn(seqSendBtn, 66); placeBtn(seqSaveBtn, 78); placeBtn(seqLoadBtn, 78); placeBtn(midExpBtn, 78);
-    ioStatusLbl.setBounds(bx, by, juce::jmax(80, rackW - pad - 10 - bx), bh);
-
-    rack.setSize(rackW, r5y + r5h + pad);
 }
 
 void S2VaveAudioProcessorEditor::refreshHeader()

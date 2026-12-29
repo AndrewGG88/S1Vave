@@ -17,6 +17,27 @@ public:
     void resized() override;
 
 private:
+    class KnobSlider final : public juce::Slider
+    {
+    public:
+        void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
+        {
+            if (isRotary())
+            {
+                const float tbH = static_cast<float>(getTextBoxHeight());
+                const float rotaryH = juce::jmax(1.0f, static_cast<float>(getHeight()) - tbH);
+                const float cx = static_cast<float>(getWidth()) * 0.5f;
+                const float cy = rotaryH * 0.5f;
+                const float radius = juce::jmin(static_cast<float>(getWidth()), rotaryH) * 0.5f;
+                if (e.position.getDistanceFrom({cx, cy}) > radius)
+                    return;
+            }
+            juce::Slider::mouseWheelMove(e, wheel);
+        }
+    };
+
+    enum LowerTab { TabVoiceSync = 0, TabDrawChop = 1, TabSequencer = 2 };
+
     struct KnobItem {
         std::unique_ptr<juce::Slider> slider;
         std::unique_ptr<juce::Label> label;
@@ -43,7 +64,8 @@ private:
     ChoiceItem& addChoice(const char* paramId, const char* title = nullptr);
     ToggleItem& addToggle(const char* paramId, const char* title);
     void refreshHeader();
-    void layoutRack(int rackW);
+    void setLowerTab(int tab);
+    void layoutRack(int rackW, int rackH);
     void timerCallback() override;
     void chooseSaveFile(const juce::String& title, const juce::String& defaultName, const juce::String& pattern,
                         std::function<void(const juce::File&)> fn);
@@ -74,9 +96,12 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> uniFreeAtt;
     void refreshUnisonControls();
 
-    /* Scrollable Rack */
-    juce::Viewport viewport;
+    /* Main Rack (Zero-Scroll with 3-Tab Lower Deck) */
     RackContent rack;
+    int activeLowerTab = TabVoiceSync;
+    juce::TextButton tabVoiceBtn{"VOICE & CHORD / SYNC"};
+    juce::TextButton tabDrawBtn{"OSC DRAW & CHOP"};
+    juce::TextButton tabSeqBtn{"64-STEP SEQUENCER"};
 
     std::vector<std::unique_ptr<KnobItem>> knobs;
     std::vector<std::unique_ptr<ChoiceItem>> choices;
