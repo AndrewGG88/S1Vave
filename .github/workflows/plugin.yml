@@ -2,6 +2,16 @@ name: plugin
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to update (e.g. v3.0; leave blank for artifacts only)"
+        required: false
+        default: ""
+      plugins_only:
+        description: "Rebuild & replace ONLY the JUCE plugin builds (skip firmware/bank/manual bundles)"
+        type: boolean
+        required: false
+        default: true
   push:
     tags: ["v*"]
 
@@ -231,31 +241,35 @@ jobs:
             S1Vave-Linux-x64.tar.gz
 
       - name: Attach to GitHub Release (macOS)
-        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'macOS' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
             S1Vave-macOS-Universal.pkg
             S1Vave-macOS-Universal.zip
 
       - name: Attach to GitHub Release (Windows)
-        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'Windows' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
             S1Vave-Windows-Setup.exe
             S1Vave-Windows-x64.zip
 
       - name: Attach to GitHub Release (Linux)
-        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'Linux' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
             S1Vave-Linux-x64.deb
             S1Vave-Linux-x64.tar.gz
 
   bundles:
     name: Package Release Bundles
+    if: github.event_name != 'workflow_dispatch' || !inputs.plugins_only
     runs-on: ubuntu-latest
 
     steps:
@@ -327,10 +341,11 @@ jobs:
             S1Vave-Manual-Offline.zip
 
       - name: Attach bundles to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         uses: softprops/action-gh-release@v2
         with:
-          name: S1Vave ${{ github.ref_name }}
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          name: S1Vave ${{ inputs.release_tag || github.ref_name }}
           body_path: release_bundles/RELEASE_NOTES_v3.0.md
           fail_on_unmatched_files: true
           files: |

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Installs the native JUCE 8 S1Vave.vst3 (single self-contained bundle) into Common Files\VST3
-# and removes stale vibe-host s1vave.vst3 / s1vave.clap copies to avoid duplicates.
-$ErrorActionPreference = 'Continue'
+# Installs the native JUCE 8 S1Vave.vst3 (single self-contained bundle) into C:\Program Files\Common Files\VST3
+# and removes stale duplicates / old vibe-host s1vave copies once the system install succeeds.
+$ErrorActionPreference = 'Stop'
 $portableSrc = Join-Path $PSScriptRoot 'S1Vave.vst3'
 $buildSrc    = Join-Path $PSScriptRoot 'build\S1Vave_artefacts\Release\VST3\S1Vave.vst3'
 
@@ -14,28 +14,35 @@ if (Test-Path -LiteralPath $portableSrc) {
     exit 1
 }
 
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator)
-
-$userVst3 = Join-Path $env:LOCALAPPDATA 'Programs\Common\VST3'
 $sysVst3  = 'C:\Program Files\Common Files\VST3'
+$userVst3 = Join-Path $env:LOCALAPPDATA 'Programs\Common\VST3'
 $sysClap  = 'C:\Program Files\Common Files\CLAP'
 $userClap = Join-Path $env:LOCALAPPDATA 'Programs\Common\CLAP'
+$bundle   = Join-Path $sysVst3 'S1Vave.vst3'
 
-if ($isAdmin) { $dst = $sysVst3; $other = $userVst3; $label = 'System' }
-else          { $dst = $userVst3; $other = $sysVst3; $label = 'User (not elevated)' }
+try {
+    New-Item -ItemType Directory -Force -Path $sysVst3 | Out-Null
+    $staging = Join-Path $sysVst3 '.S1Vave.vst3.tmp'
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    Copy-Item -LiteralPath $src -Destination $staging -Recurse -Force
+    if (Test-Path -LiteralPath $bundle) { Remove-Item -LiteralPath $bundle -Recurse -Force }
+    Rename-Item -LiteralPath $staging -NewName 'S1Vave.vst3'
+    Write-Output "[OK] Installed native JUCE S1Vave.vst3 -> $bundle"
+} catch {
+    if (Test-Path -LiteralPath (Join-Path $sysVst3 '.S1Vave.vst3.tmp')) {
+        Remove-Item -LiteralPath (Join-Path $sysVst3 '.S1Vave.vst3.tmp') -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Warning "[DENIED] Could not install to $bundle ($($_.Exception.Message))"
+    Write-Output "Run this in an Administrator PowerShell (close your DAW first):"
+    Write-Output "  powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+    exit 1
+}
 
-New-Item -ItemType Directory -Force -Path $dst | Out-Null
-$bundle = Join-Path $dst 'S1Vave.vst3'
-if (Test-Path -LiteralPath $bundle) { Remove-Item -LiteralPath $bundle -Recurse -Force }
-Copy-Item -LiteralPath $src -Destination $bundle -Recurse -Force
-Write-Output "[OK] Installed native JUCE S1Vave.vst3 -> $bundle ($label)"
-
-# Remove old vibe-host s1vave.vst3 / s1vave.clap if accessible
+# Remove stale duplicates / old vibe-host copies only after system install succeeded
 foreach ($old in @(
-    (Join-Path $dst 's1vave.vst3'),
-    (Join-Path $other 'S1Vave.vst3'),
-    (Join-Path $other 's1vave.vst3'),
+    (Join-Path $sysVst3 's1vave.vst3'),
+    (Join-Path $userVst3 'S1Vave.vst3'),
+    (Join-Path $userVst3 's1vave.vst3'),
     (Join-Path $sysClap 's1vave.clap'),
     (Join-Path $sysClap 's1vave.editor'),
     (Join-Path $userClap 's1vave.clap'),
@@ -46,8 +53,8 @@ foreach ($old in @(
             Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction Stop
             Write-Output "[OK] Removed old copy: $old"
         } catch {
-            Write-Warning "[SKIP] Could not remove $old (run as Admin or close DAW)"
+            Write-Warning "[SKIP] Could not remove $old ($($_.Exception.Message))"
         }
     }
 }
-Write-Output "=== Done ($label) ==="
+Write-Output "=== Done (System: $bundle) ==="

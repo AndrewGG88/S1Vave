@@ -10,9 +10,9 @@ CurveDisplayComponent::CurveDisplayComponent(S2VaveAudioProcessor& p, Kind k, ju
 void CurveDisplayComponent::paint(juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour(S2Col::segBg);
+    g.setColour(S2Col::graphBg);
     g.fillRoundedRectangle(b, 4.0f);
-    g.setColour(S2Col::panelBorder);
+    g.setColour(S2Col::graphBorder);
     g.drawRoundedRectangle(b, 4.0f, 1.0f);
 
     float pts[64]{};
@@ -54,9 +54,9 @@ OscDrawComponent::OscDrawComponent(S2VaveAudioProcessor& p) : proc(p) {}
 void OscDrawComponent::paint(juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour(S2Col::segBg);
+    g.setColour(S2Col::graphBg);
     g.fillRoundedRectangle(b, 4.0f);
-    g.setColour(S2Col::panelBorder);
+    g.setColour(S2Col::graphBorder);
     g.drawRoundedRectangle(b, 4.0f, 1.0f);
 
     int16_t dt[16]{};
@@ -126,9 +126,9 @@ void OscChopComponent::applyPreset(uint16_t mask)
 void OscChopComponent::paint(juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour(S2Col::segBg);
+    g.setColour(S2Col::graphBg);
     g.fillRoundedRectangle(b, 4.0f);
-    g.setColour(S2Col::panelBorder);
+    g.setColour(S2Col::graphBorder);
     g.drawRoundedRectangle(b, 4.0f, 1.0f);
 
     uint16_t masks[4]{};

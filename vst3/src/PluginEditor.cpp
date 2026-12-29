@@ -7,10 +7,26 @@ void S2VaveAudioProcessorEditor::RackContent::paint(juce::Graphics& g)
     for (const auto& p : panels)
     {
         auto rf = p.r.toFloat();
-        g.setColour(S2Col::panelBg);
-        g.fillRoundedRectangle(rf, 6.0f);
+        /* Bottom drop shadow matching VIBE FM .panel */
+        g.setColour(juce::Colours::black.withAlpha(0.38f));
+        g.fillRoundedRectangle(rf.translated(0.0f, 2.5f), 7.0f);
+
+        juce::ColourGradient grad(S2Col::panelTop, rf.getX(), rf.getY(),
+                                  S2Col::panelBot, rf.getX(), rf.getBottom(), false);
+        g.setGradientFill(grad);
+        g.fillRoundedRectangle(rf, 7.0f);
+
         g.setColour(S2Col::panelBorder);
-        g.drawRoundedRectangle(rf, 6.0f, 1.0f);
+        g.drawRoundedRectangle(rf, 7.0f, 1.0f);
+
+        /* Faint top inner bevel highlight */
+        g.setColour(juce::Colours::white.withAlpha(0.05f));
+        g.drawHorizontalLine(p.r.getY() + 1, rf.getX() + 7.0f, rf.getRight() - 7.0f);
+
+        /* Header bottom divider matching VIBE FM .panel-header */
+        g.setColour(juce::Colours::white.withAlpha(0.06f));
+        g.drawHorizontalLine(p.r.getY() + 27, rf.getX() + 8.0f, rf.getRight() - 8.0f);
+
         g.setColour(p.col);
         g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
         g.drawText(p.title, p.r.getX() + 10, p.r.getY() + 6, p.r.getWidth() - 20, 18, juce::Justification::centredLeft);
@@ -113,17 +129,17 @@ S2VaveAudioProcessorEditor::S2VaveAudioProcessorEditor(S2VaveAudioProcessor& p)
     if (!logoDrawable)
         addAndMakeVisible(brandLbl);
 
-    badgeLbl.setText("V3.0", juce::dontSendNotification);
-    badgeLbl.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    badgeLbl.setText("VIRTUAL ANALOG", juce::dontSendNotification);
+    badgeLbl.setFont(juce::FontOptions(8.5f, juce::Font::bold));
     badgeLbl.setColour(juce::Label::backgroundColourId, S2Col::teal);
-    badgeLbl.setColour(juce::Label::textColourId, juce::Colours::black);
+    badgeLbl.setColour(juce::Label::textColourId, juce::Colour(0xff111111));
     badgeLbl.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(badgeLbl);
 
-    segDisplay.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 16.0f, juce::Font::bold));
+    segDisplay.setFont(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 15.5f, juce::Font::bold));
     segDisplay.setColour(juce::Label::backgroundColourId, S2Col::segBg);
     segDisplay.setColour(juce::Label::textColourId, S2Col::segRed);
-    segDisplay.setColour(juce::Label::outlineColourId, S2Col::panelBorder);
+    segDisplay.setColour(juce::Label::outlineColourId, S2Col::segBorder);
     segDisplay.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(segDisplay);
 
@@ -333,6 +349,48 @@ S2VaveAudioProcessorEditor::S2VaveAudioProcessorEditor(S2VaveAudioProcessor& p)
     kFxAmt     = &addKnob("fx_amt", "FX AMT", S2Col::blue);
     kFxMix     = &addKnob("fx_mix", "FX MIX", S2Col::blue);
 
+    /* Panel 6B: VOICE, PORTAMENTO & CHORD MEMORY */
+    cPolyMode  = &addChoice("poly_mode", "VOICING");
+    cPortaMode = &addChoice("porta_mode", "PORTA MODE");
+    kPortaTime = &addKnob("porta_time", "PORTA", S2Col::teal);
+    tChordSw2  = &addToggle("chord_sw2", "V2");
+    kChordKs2  = &addKnob("chord_ks2", "V2 SEMI", S2Col::blue);
+    tChordSw3  = &addToggle("chord_sw3", "V3");
+    kChordKs3  = &addKnob("chord_ks3", "V3 SEMI", S2Col::blue);
+    tChordSw4  = &addToggle("chord_sw4", "V4");
+    kChordKs4  = &addKnob("chord_ks4", "V4 SEMI", S2Col::blue);
+
+    for (auto* t : {tChordSw2, tChordSw3, tChordSw4})
+    {
+        t->btn->setColour(juce::TextButton::buttonOnColourId, S2Col::teal);
+        t->btn->setColour(juce::TextButton::textColourOnId, juce::Colours::black);
+    }
+
+    auto setParamRaw = [this](const char* id, float v) {
+        if (auto* prm = proc.apvts.getParameter(id))
+            prm->setValueNotifyingHost(prm->convertTo0to1(v));
+    };
+    auto applyChordPreset = [this, setParamRaw](bool s2, float k2, bool s3, float k3, bool s4, float k4) {
+        setParamRaw("poly_mode", 3.0f);
+        setParamRaw("chord_sw2", s2 ? 1.0f : 0.0f);
+        setParamRaw("chord_ks2", k2);
+        setParamRaw("chord_sw3", s3 ? 1.0f : 0.0f);
+        setParamRaw("chord_ks3", k3);
+        setParamRaw("chord_sw4", s4 ? 1.0f : 0.0f);
+        setParamRaw("chord_ks4", k4);
+        refreshChordControls();
+    };
+    auto wireChord = [this, applyChordPreset](juce::TextButton& b, bool s2, float k2, bool s3, float k3, bool s4, float k4) {
+        b.onClick = [applyChordPreset, s2, k2, s3, k3, s4, k4] { applyChordPreset(s2, k2, s3, k3, s4, k4); };
+        rack.addAndMakeVisible(b);
+    };
+    wireChord(chMajBtn,  true,  4.0f, true,  7.0f,  true, 12.0f);
+    wireChord(chMinBtn,  true,  3.0f, true,  7.0f,  true, 12.0f);
+    wireChord(chMaj7Btn, true,  4.0f, true,  7.0f,  true, 11.0f);
+    wireChord(chMin7Btn, true,  3.0f, true,  7.0f,  true, 10.0f);
+    wireChord(ch5thBtn,  true,  7.0f, true, 12.0f, false,  0.0f);
+    wireChord(chOctBtn,  true, 12.0f, true,-12.0f, false,  0.0f);
+
     /* Panel 7: OSC DRAW & OSC CHOP */
     cDrawSw    = &addChoice("draw_sw");
     kDrawMult  = &addKnob("draw_mult", "MULT", S2Col::teal);
@@ -468,19 +526,40 @@ void S2VaveAudioProcessorEditor::chooseOpenFile(const juce::String& title, const
 void S2VaveAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(S2Col::bg);
+
+    /* Floating rounded header card matching VIBE FM header */
+    auto hdr = juce::Rectangle<float>(8.0f, 6.0f, static_cast<float>(getWidth() - 16), 68.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
+    g.fillRoundedRectangle(hdr.translated(0.0f, 2.0f), 6.0f);
     g.setColour(S2Col::headerBg);
-    g.fillRect(0, 0, getWidth(), 68);
+    g.fillRoundedRectangle(hdr, 6.0f);
     g.setColour(S2Col::panelBorder);
-    g.drawHorizontalLine(68, 0.0f, static_cast<float>(getWidth()));
+    g.drawRoundedRectangle(hdr, 6.0f, 1.0f);
+
+    /* Subtle divider between header Row 1 and Row 2 */
+    g.setColour(juce::Colours::white.withAlpha(0.06f));
+    g.drawHorizontalLine(40, hdr.getX() + 10.0f, hdr.getRight() - 10.0f);
+
+    /* Subtle dim V3.0 tag right next to VIRTUAL ANALOG badge */
+    g.setColour(S2Col::textDim);
+    g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+    g.drawText("V3.0", 242, 11, 34, 22, juce::Justification::centredLeft);
 
     /* Unison pill backdrop in Header Row 1 */
-    g.setColour(S2Col::panelBg);
-    g.fillRoundedRectangle(210.0f, 4.0f, 484.0f, 27.0f, 5.0f);
-    g.setColour(S2Col::panelBorder);
-    g.drawRoundedRectangle(210.0f, 4.0f, 484.0f, 27.0f, 5.0f, 1.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.32f));
+    g.fillRoundedRectangle(278.0f, 9.0f, 356.0f, 26.0f, 4.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.08f));
+    g.drawRoundedRectangle(278.0f, 9.0f, 356.0f, 26.0f, 4.0f, 1.0f);
+
+    /* Transpose pill backdrop in Header Row 1 */
+    auto tp = juce::Rectangle<float>(static_cast<float>(getWidth() - 246), 9.0f, 102.0f, 26.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
+    g.fillRoundedRectangle(tp, 4.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.08f));
+    g.drawRoundedRectangle(tp, 4.0f, 1.0f);
 
     if (logoDrawable)
-        logoDrawable->drawWithin(g, juce::Rectangle<float>(12.0f, 5.0f, 122.0f, 24.0f),
+        logoDrawable->drawWithin(g, juce::Rectangle<float>(18.0f, 10.0f, 118.0f, 24.0f),
                                  juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid, 1.0f);
 }
 
@@ -489,40 +568,40 @@ void S2VaveAudioProcessorEditor::resized()
     int w = getWidth();
     int h = getHeight();
 
-    /* Header row 1 */
-    brandLbl.setBounds(12, 4, 122, 28);
-    badgeLbl.setBounds(142, 8, 56, 18);
+    /* Header row 1 inside floating rounded card */
+    brandLbl.setBounds(18, 9, 118, 26);
+    badgeLbl.setBounds(142, 13, 94, 18);
 
-    uniTitleLbl.setBounds(216, 7, 52, 22);
-    uniVoicesBox.setBounds(270, 7, 52, 22);
-    uniDetLbl.setBounds(328, 7, 26, 22);
-    uniDetSlider.setBounds(354, 7, 122, 22);
-    uniSprLbl.setBounds(482, 7, 26, 22);
-    uniSprSlider.setBounds(508, 7, 116, 22);
-    uniFreeBtn.setBounds(630, 7, 56, 22);
+    uniTitleLbl.setBounds(284, 11, 46, 22);
+    uniVoicesBox.setBounds(332, 11, 46, 22);
+    uniDetLbl.setBounds(380, 11, 22, 22);
+    uniDetSlider.setBounds(404, 11, 84, 22);
+    uniSprLbl.setBounds(492, 11, 20, 22);
+    uniSprSlider.setBounds(514, 11, 64, 22);
+    uniFreeBtn.setBounds(582, 11, 48, 22);
 
-    transpDn.setBounds(w - 236, 7, 24, 22);
-    transpLbl.setBounds(w - 210, 7, 46, 22);
-    transpUp.setBounds(w - 162, 7, 24, 22);
-    playBtn.setBounds(w - 126, 7, 60, 22);
-    volLbl.setBounds(w - 58, 2, 46, 12);
-    volSlider.setBounds(w - 50, 12, 32, 22);
+    transpDn.setBounds(w - 242, 11, 22, 22);
+    transpLbl.setBounds(w - 218, 11, 46, 22);
+    transpUp.setBounds(w - 170, 11, 22, 22);
+    playBtn.setBounds(w - 134, 11, 60, 22);
+    volLbl.setBounds(w - 64, 7, 46, 11);
+    volSlider.setBounds(w - 57, 17, 32, 21);
 
     /* Header row 2 */
-    segDisplay.setBounds(12, 36, 220, 24);
-    prevBtn.setBounds(244, 36, 26, 24);
-    presetBox.setBounds(274, 36, 200, 24);
-    nextBtn.setBounds(478, 36, 26, 24);
-    initBtn.setBounds(514, 36, 48, 24);
-    renameBtn.setBounds(566, 36, 62, 24);
-    saveBtn.setBounds(632, 36, 52, 24);
+    segDisplay.setBounds(18, 45, 220, 24);
+    prevBtn.setBounds(250, 45, 26, 24);
+    presetBox.setBounds(280, 45, 204, 24);
+    nextBtn.setBounds(488, 45, 26, 24);
+    initBtn.setBounds(524, 45, 48, 24);
+    renameBtn.setBounds(576, 45, 62, 24);
+    saveBtn.setBounds(642, 45, 52, 24);
 
     /* Footer keyboard */
     int kbH = 112;
     keyboardBar.setBounds(0, h - kbH, w, kbH);
 
     /* Scrollable rack */
-    viewport.setBounds(0, 69, w, h - 69 - kbH);
+    viewport.setBounds(0, 79, w, h - 79 - kbH);
     int rackW = w - (viewport.isVerticalScrollBarShown() ? 14 : 12);
     layoutRack(juce::jmax(860, rackW));
 }
@@ -547,140 +626,168 @@ void S2VaveAudioProcessorEditor::layoutRack(int rackW)
     };
 
     /* Row 1: OSC 1, OSC 2, FILTER */
-    int r1y = 8, r1h = 178;
+    int r1y = 6, r1h = 182;
     rack.panels.push_back({{x0, r1y, col3, r1h}, "OSC 1 & SUB", S2Col::teal});
     rack.panels.push_back({{x1, r1y, col3, r1h}, "OSC 2 & MOD", S2Col::blue});
     rack.panels.push_back({{x2, r1y, col3, r1h}, "FILTER", S2Col::orange});
 
     {
         int kw = (col3 - 16) / 4;
-        placeChoice(cRange, x0 + col3 - 78, r1y + 5, 70, 20);
-        placeKnob(kSaw, x0 + 8, r1y + 28, kw, 66);
-        placeKnob(kPulse, x0 + 8 + kw, r1y + 28, kw, 66);
-        placeKnob(kPwm, x0 + 8 + kw * 2, r1y + 28, kw, 66);
-        placeChoice(cPwmSrc, x0 + 10 + kw * 3, r1y + 38, kw - 4, 22);
-        placeKnob(kSub, x0 + 8, r1y + 100, kw, 66);
-        placeChoice(cSubType, x0 + 10 + kw, r1y + 110, kw - 4, 22);
-        placeKnob(kNoise, x0 + 8 + kw * 2, r1y + 100, kw, 66);
-        placeChoice(cNoiseMode, x0 + 10 + kw * 3, r1y + 100, kw - 4, 20);
-        placeKnob(kFine, x0 + 8 + kw * 3, r1y + 132, kw, 42);
+        placeChoice(cRange, x0 + col3 - 78, r1y + 4, 70, 19);
+        placeKnob(kSaw, x0 + 8, r1y + 32, kw, 66);
+        placeKnob(kPulse, x0 + 8 + kw, r1y + 32, kw, 66);
+        placeKnob(kPwm, x0 + 8 + kw * 2, r1y + 32, kw, 66);
+        placeChoice(cPwmSrc, x0 + 10 + kw * 3, r1y + 42, kw - 4, 22);
+        placeKnob(kSub, x0 + 8, r1y + 104, kw, 66);
+        placeChoice(cSubType, x0 + 10 + kw, r1y + 114, kw - 4, 22);
+        placeKnob(kNoise, x0 + 8 + kw * 2, r1y + 104, kw, 66);
+        placeChoice(cNoiseMode, x0 + 10 + kw * 3, r1y + 104, kw - 4, 20);
+        placeKnob(kFine, x0 + 8 + kw * 3, r1y + 136, kw, 42);
     }
     {
         int kw = (col3 - 16) / 4;
-        tSync->btn->setBounds(x1 + col3 - 146, r1y + 5, 54, 20);
-        placeChoice(cOsc2Wave, x1 + col3 - 86, r1y + 5, 78, 20);
-        placeKnob(kOsc2Lvl, x1 + 8, r1y + 28, kw, 66);
-        placeKnob(kOsc2Shape, x1 + 8 + kw, r1y + 28, kw, 66);
-        placeKnob(kOsc2Semi, x1 + 8 + kw * 2, r1y + 28, kw, 66);
-        placeKnob(kOsc2Det, x1 + 8 + kw * 3, r1y + 28, kw, 66);
-        placeKnob(kFm, x1 + 8, r1y + 100, kw, 66);
-        placeKnob(kRing, x1 + 8 + kw, r1y + 100, kw, 66);
-        placeKnob(kSpread, x1 + 8 + kw * 2, r1y + 100, kw, 66);
-        placeKnob(kDetune, x1 + 8 + kw * 3, r1y + 100, kw, 66);
+        tSync->btn->setBounds(x1 + col3 - 146, r1y + 4, 54, 19);
+        placeChoice(cOsc2Wave, x1 + col3 - 86, r1y + 4, 78, 19);
+        placeKnob(kOsc2Lvl, x1 + 8, r1y + 32, kw, 66);
+        placeKnob(kOsc2Shape, x1 + 8 + kw, r1y + 32, kw, 66);
+        placeKnob(kOsc2Semi, x1 + 8 + kw * 2, r1y + 32, kw, 66);
+        placeKnob(kOsc2Det, x1 + 8 + kw * 3, r1y + 32, kw, 66);
+        placeKnob(kFm, x1 + 8, r1y + 104, kw, 66);
+        placeKnob(kRing, x1 + 8 + kw, r1y + 104, kw, 66);
+        placeKnob(kSpread, x1 + 8 + kw * 2, r1y + 104, kw, 66);
+        placeKnob(kDetune, x1 + 8 + kw * 3, r1y + 104, kw, 66);
     }
     {
         int kw = (col3 - 16) / 5;
-        placeChoice(cFltColor, x2 + col3 - 82, r1y + 5, 74, 20);
-        placeKnob(kCut, x2 + 8, r1y + 28, kw, 66);
-        placeKnob(kReso, x2 + 8 + kw, r1y + 28, kw, 66);
-        placeKnob(kFenv, x2 + 8 + kw * 2, r1y + 28, kw, 66);
-        placeKnob(kKeyTrk, x2 + 8 + kw * 3, r1y + 28, kw, 66);
-        placeKnob(kFltBend, x2 + 8 + kw * 4, r1y + 28, kw, 66);
-        fltCurve.setBounds(x2 + 10, r1y + 102, col3 - 20, 68);
+        placeChoice(cFltColor, x2 + col3 - 82, r1y + 4, 74, 19);
+        placeKnob(kCut, x2 + 8, r1y + 32, kw, 66);
+        placeKnob(kReso, x2 + 8 + kw, r1y + 32, kw, 66);
+        placeKnob(kFenv, x2 + 8 + kw * 2, r1y + 32, kw, 66);
+        placeKnob(kKeyTrk, x2 + 8 + kw * 3, r1y + 32, kw, 66);
+        placeKnob(kFltBend, x2 + 8 + kw * 4, r1y + 32, kw, 66);
+        fltCurve.setBounds(x2 + 10, r1y + 106, col3 - 20, 68);
     }
 
     /* Row 2: ENV, LFO 1&2, FX */
-    int r2y = r1y + r1h + gap, r2h = 256;
+    int r2y = r1y + r1h + gap, r2h = 262;
     rack.panels.push_back({{x0, r2y, col3, r2h}, "ENVELOPE (ADSR)", S2Col::teal});
     rack.panels.push_back({{x1, r2y, col3, r2h}, "LFO 1 & 2 (MOD)", S2Col::blue});
     rack.panels.push_back({{x2, r2y, col3, r2h}, "EFFECTS & PHASER", S2Col::orange});
 
     {
         int kw = (col3 - 16) / 4;
-        placeChoice(cAmpMode, x0 + col3 - 134, r2y + 5, 58, 20);
-        placeChoice(cEnvTrg, x0 + col3 - 72, r2y + 5, 64, 20);
-        placeKnob(kAtt, x0 + 8, r2y + 30, kw, 70);
-        placeKnob(kDec, x0 + 8 + kw, r2y + 30, kw, 70);
-        placeKnob(kSus, x0 + 8 + kw * 2, r2y + 30, kw, 70);
-        placeKnob(kRel, x0 + 8 + kw * 3, r2y + 30, kw, 70);
-        envCurve.setBounds(x0 + 10, r2y + 110, col3 - 20, 136);
+        placeChoice(cAmpMode, x0 + col3 - 134, r2y + 4, 58, 19);
+        placeChoice(cEnvTrg, x0 + col3 - 72, r2y + 4, 64, 19);
+        placeKnob(kAtt, x0 + 8, r2y + 33, kw, 70);
+        placeKnob(kDec, x0 + 8 + kw, r2y + 33, kw, 70);
+        placeKnob(kSus, x0 + 8 + kw * 2, r2y + 33, kw, 70);
+        placeKnob(kRel, x0 + 8 + kw * 3, r2y + 33, kw, 70);
+        envCurve.setBounds(x0 + 10, r2y + 114, col3 - 20, 138);
     }
     {
         int kw = (col3 - 16) / 5;
-        placeChoice(cLfoWave, x1 + col3 - 78, r2y + 5, 70, 20);
-        placeKnob(kLfoRate, x1 + 8, r2y + 28, kw, 64);
-        placeKnob(kLfoPitch, x1 + 8 + kw, r2y + 28, kw, 64);
-        placeKnob(kLfoFlt, x1 + 8 + kw * 2, r2y + 28, kw, 64);
-        placeKnob(kLfoMod, x1 + 8 + kw * 3, r2y + 28, kw, 64);
-        placeKnob(kOscBend, x1 + 8 + kw * 4, r2y + 28, kw, 64);
+        placeChoice(cLfoWave, x1 + col3 - 78, r2y + 4, 70, 19);
+        placeKnob(kLfoRate, x1 + 8, r2y + 32, kw, 64);
+        placeKnob(kLfoPitch, x1 + 8 + kw, r2y + 32, kw, 64);
+        placeKnob(kLfoFlt, x1 + 8 + kw * 2, r2y + 32, kw, 64);
+        placeKnob(kLfoMod, x1 + 8 + kw * 3, r2y + 32, kw, 64);
+        placeKnob(kOscBend, x1 + 8 + kw * 4, r2y + 32, kw, 64);
 
         int bw = (col3 - 24) / 3;
-        tLfoSync->btn->setBounds(x1 + 8, r2y + 96, bw, 20);
-        tLfoTrig->btn->setBounds(x1 + 12 + bw, r2y + 96, bw, 20);
-        tLfoFast->btn->setBounds(x1 + 16 + bw * 2, r2y + 96, bw, 20);
+        tLfoSync->btn->setBounds(x1 + 8, r2y + 100, bw, 20);
+        tLfoTrig->btn->setBounds(x1 + 12 + bw, r2y + 100, bw, 20);
+        tLfoFast->btn->setBounds(x1 + 16 + bw * 2, r2y + 100, bw, 20);
 
-        placeChoice(cMod2Wave, x1 + 8, r2y + 124, kw, 20);
-        placeKnob(kMod2Rate, x1 + 8 + kw, r2y + 120, kw, 62);
-        placeChoice(cMod2Tgt, x1 + 8 + kw * 2, r2y + 124, kw + 8, 20);
-        placeKnob(kMod2Amt, x1 + 16 + kw * 3, r2y + 120, kw - 4, 62);
-        placeChoice(cMod2Pol, x1 + 12 + kw * 4, r2y + 124, kw - 4, 20);
-        lfoCurve.setBounds(x1 + 10, r2y + 188, col3 - 20, 60);
+        placeChoice(cMod2Wave, x1 + 8, r2y + 128, kw, 20);
+        placeKnob(kMod2Rate, x1 + 8 + kw, r2y + 124, kw, 62);
+        placeChoice(cMod2Tgt, x1 + 8 + kw * 2, r2y + 128, kw + 8, 20);
+        placeKnob(kMod2Amt, x1 + 16 + kw * 3, r2y + 124, kw - 4, 62);
+        placeChoice(cMod2Pol, x1 + 12 + kw * 4, r2y + 128, kw - 4, 20);
+        lfoCurve.setBounds(x1 + 10, r2y + 193, col3 - 20, 60);
     }
     {
         int kw = (col3 - 16) / 5;
-        ecoBtn.setBounds(x2 + col3 - 150, r2y + 5, 72, 20);
-        placeChoice(cChoMode, x2 + col3 - 74, r2y + 5, 66, 20);
-        placeKnob(kDlyTime, x2 + 8, r2y + 28, kw, 62);
-        placeKnob(kDlyLvl, x2 + 8 + kw, r2y + 28, kw, 62);
-        placeKnob(kDlyFb, x2 + 8 + kw * 2, r2y + 28, kw, 62);
-        placeChoice(cDlySync, x2 + 10 + kw * 3, r2y + 44, kw - 2, 20);
-        placeKnob(kRevTime, x2 + 8 + kw * 4, r2y + 28, kw, 62);
+        ecoBtn.setBounds(x2 + col3 - 150, r2y + 4, 72, 19);
+        placeChoice(cChoMode, x2 + col3 - 74, r2y + 4, 66, 19);
+        placeKnob(kDlyTime, x2 + 8, r2y + 32, kw, 62);
+        placeKnob(kDlyLvl, x2 + 8 + kw, r2y + 32, kw, 62);
+        placeKnob(kDlyFb, x2 + 8 + kw * 2, r2y + 32, kw, 62);
+        placeChoice(cDlySync, x2 + 10 + kw * 3, r2y + 48, kw - 2, 20);
+        placeKnob(kRevTime, x2 + 8 + kw * 4, r2y + 32, kw, 62);
 
-        placeKnob(kRevLvl, x2 + 8, r2y + 94, kw, 56);
-        placeKnob(kRevPre, x2 + 8 + kw, r2y + 94, kw, 56);
-        placeChoice(cRevType, x2 + 10 + kw * 2, r2y + 102, kw + 2, 20);
-        placeChoice(cFxMode, x2 + 12 + kw * 3 + 2, r2y + 102, kw - 4, 20);
-        placeKnob(kFxAmt, x2 + 8 + kw * 4, r2y + 94, kw, 56);
+        placeKnob(kRevLvl, x2 + 8, r2y + 98, kw, 56);
+        placeKnob(kRevPre, x2 + 8 + kw, r2y + 98, kw, 56);
+        placeChoice(cRevType, x2 + 10 + kw * 2, r2y + 106, kw + 2, 20);
+        placeChoice(cFxMode, x2 + 12 + kw * 3 + 2, r2y + 106, kw - 4, 20);
+        placeKnob(kFxAmt, x2 + 8 + kw * 4, r2y + 98, kw, 56);
 
-        placeKnob(kFxMix, x2 + 8, r2y + 150, kw, 50);
-        placeChoice(cPhrType, x2 + 10 + kw, r2y + 158, kw + 4, 20);
-        placeChoice(cPhrStage, x2 + 14 + kw * 2 + 4, r2y + 158, kw - 6, 20);
-        placeKnob(kPhrMix, x2 + 8 + kw * 3 + 4, r2y + 150, kw - 2, 50);
-        placeKnob(kPhrRate, x2 + 8 + kw * 4 + 2, r2y + 150, kw - 2, 50);
+        placeKnob(kFxMix, x2 + 8, r2y + 154, kw, 50);
+        placeChoice(cPhrType, x2 + 10 + kw, r2y + 162, kw + 4, 20);
+        placeChoice(cPhrStage, x2 + 14 + kw * 2 + 4, r2y + 162, kw - 6, 20);
+        placeKnob(kPhrMix, x2 + 8 + kw * 3 + 4, r2y + 154, kw - 2, 50);
+        placeKnob(kPhrRate, x2 + 8 + kw * 4 + 2, r2y + 154, kw - 2, 50);
 
         int pw = (col3 - 16) / 4;
-        placeKnob(kPhrMod, x2 + 8, r2y + 201, pw, 50);
-        placeKnob(kPhrFb, x2 + 8 + pw, r2y + 201, pw, 50);
-        placeKnob(kPhrFreq, x2 + 8 + pw * 2, r2y + 201, pw, 50);
-        placeKnob(kPhrSpread, x2 + 8 + pw * 3, r2y + 201, pw, 50);
+        placeKnob(kPhrMod, x2 + 8, r2y + 206, pw, 50);
+        placeKnob(kPhrFb, x2 + 8 + pw, r2y + 206, pw, 50);
+        placeKnob(kPhrFreq, x2 + 8 + pw * 2, r2y + 206, pw, 50);
+        placeKnob(kPhrSpread, x2 + 8 + pw * 3, r2y + 206, pw, 50);
+    }
+
+    /* Row 2B: VOICE & CHORD */
+    int r2by = r2y + r2h + gap, r2bh = 92;
+    rack.panels.push_back({{pad, r2by, rackW - pad * 2, r2bh}, "VOICE & CHORD", S2Col::blue});
+    {
+        int vy = r2by + 30;
+        placeChoice(cPolyMode,  pad + 10,  vy + 8, 84, 22);
+        placeChoice(cPortaMode, pad + 100, vy + 8, 84, 22);
+        placeKnob(kPortaTime,   pad + 190, vy,     64, 58);
+
+        int cx = pad + 268;
+        auto placeChordVoice = [&](ToggleItem* t, KnobItem* k) {
+            t->btn->setBounds(cx, vy + 18, 40, 22);
+            placeKnob(k, cx + 44, vy, 64, 58);
+            cx += 112;
+        };
+        placeChordVoice(tChordSw2, kChordKs2);
+        placeChordVoice(tChordSw3, kChordKs3);
+        placeChordVoice(tChordSw4, kChordKs4);
+
+        const int bw = 36, bg = 4;
+        int px = rackW - pad - 10 - (bw * 6 + bg * 5);
+        for (auto* b : {&chMajBtn, &chMinBtn, &chMaj7Btn, &chMin7Btn, &ch5thBtn, &chOctBtn})
+        {
+            b->setBounds(px, vy + 18, bw, 22);
+            px += bw + bg;
+        }
     }
 
     /* Row 3: OSC DRAW & OSC CHOP */
-    int r3y = r2y + r2h + gap, r3h = 112;
+    int r3y = r2by + r2bh + gap, r3h = 136;
     int col2 = (rackW - pad * 2 - gap) / 2;
     rack.panels.push_back({{x0, r3y, col2, r3h}, "OSC DRAW (16-STEP WAVE)", S2Col::teal});
     rack.panels.push_back({{x0 + col2 + gap, r3y, col2, r3h}, "OSC CHOP (HARMONIC MASK)", S2Col::orange});
     {
-        placeChoice(cDrawSw, x0 + 180, r3y + 5, 74, 20);
-        placeKnob(kDrawMult, x0 + 262, r3y + 4, 52, 46);
-        drawSaw.setBounds(x0 + col2 - 208, r3y + 6, 38, 20);
-        drawSqr.setBounds(x0 + col2 - 167, r3y + 6, 38, 20);
-        drawTri.setBounds(x0 + col2 - 126, r3y + 6, 38, 20);
-        drawRnd.setBounds(x0 + col2 - 85, r3y + 6, 38, 20);
-        drawClr.setBounds(x0 + col2 - 44, r3y + 6, 38, 20);
-        drawComp.setBounds(x0 + 8, r3y + 50, col2 - 16, 54);
+        placeChoice(cDrawSw, x0 + 180, r3y + 4, 74, 19);
+        placeKnob(kDrawMult, x0 + 10, r3y + 30, 56, 46);
+        drawSaw.setBounds(x0 + col2 - 208, r3y + 4, 38, 19);
+        drawSqr.setBounds(x0 + col2 - 167, r3y + 4, 38, 19);
+        drawTri.setBounds(x0 + col2 - 126, r3y + 4, 38, 19);
+        drawRnd.setBounds(x0 + col2 - 85, r3y + 4, 38, 19);
+        drawClr.setBounds(x0 + col2 - 44, r3y + 4, 38, 19);
+        drawComp.setBounds(x0 + 8, r3y + 80, col2 - 16, 48);
     }
     {
         int cx = x0 + col2 + gap;
-        chopTgtBox.setBounds(cx + 190, r3y + 5, 68, 20);
-        placeKnob(kChopOvtn, cx + 264, r3y + 4, 52, 46);
-        placeKnob(kChopComb, cx + 318, r3y + 4, 52, 46);
-        chopAll.setBounds(cx + col2 - 208, r3y + 6, 38, 20);
-        chopAlt.setBounds(cx + col2 - 167, r3y + 6, 38, 20);
-        chopOdd.setBounds(cx + col2 - 126, r3y + 6, 38, 20);
-        chopQtr.setBounds(cx + col2 - 85, r3y + 6, 38, 20);
-        chopClr.setBounds(cx + col2 - 44, r3y + 6, 38, 20);
-        chopComp.setBounds(cx + 8, r3y + 50, col2 - 16, 54);
+        chopTgtBox.setBounds(cx + 190, r3y + 4, 68, 19);
+        placeKnob(kChopOvtn, cx + 10, r3y + 30, 56, 46);
+        placeKnob(kChopComb, cx + 72, r3y + 30, 56, 46);
+        chopAll.setBounds(cx + col2 - 208, r3y + 4, 38, 19);
+        chopAlt.setBounds(cx + col2 - 167, r3y + 4, 38, 19);
+        chopOdd.setBounds(cx + col2 - 126, r3y + 4, 38, 19);
+        chopQtr.setBounds(cx + col2 - 85, r3y + 4, 38, 19);
+        chopClr.setBounds(cx + col2 - 44, r3y + 4, 38, 19);
+        chopComp.setBounds(cx + 8, r3y + 80, col2 - 16, 48);
     }
 
     /* Row 4: STEP SEQUENCER */
@@ -688,9 +795,9 @@ void S2VaveAudioProcessorEditor::layoutRack(int rackW)
     seqPanel.setBounds(pad, r4y, rackW - pad * 2, r4h);
 
     /* Row 5: PATCH, SEQ & FM-1 SYNC */
-    int r5y = r4y + r4h + gap, r5h = 56;
+    int r5y = r4y + r4h + gap, r5h = 60;
     rack.panels.push_back({{pad, r5y, rackW - pad * 2, r5h}, "PATCH, SEQUENCE & FM-1 SYNC", S2Col::teal});
-    int bx = pad + 10, by = r5y + 26, bh = 22;
+    int bx = pad + 10, by = r5y + 31, bh = 22;
     auto placeBtn = [&](juce::TextButton& b, int bw) { b.setBounds(bx, by, bw, bh); bx += bw + 4; };
     placeBtn(fxpSaveBtn, 66); placeBtn(fxbSaveBtn, 66); placeBtn(fxLoadBtn, 72);
     placeBtn(fm1GrabBtn, 68); placeBtn(fm1SendBtn, 68); placeBtn(fm1GrabAllBtn, 64); placeBtn(fm1SendAllBtn, 64);
@@ -724,6 +831,31 @@ void S2VaveAudioProcessorEditor::refreshHeader()
     drawComp.repaint();
     chopComp.repaint();
     refreshUnisonControls();
+    refreshChordControls();
+}
+
+void S2VaveAudioProcessorEditor::refreshChordControls()
+{
+    bool isChord = (cPolyMode && cPolyMode->box->getSelectedId() == 4);
+    float grpAlpha = isChord ? 1.0f : 0.55f;
+    auto setVoiceAlpha = [grpAlpha](ToggleItem* t, KnobItem* k) {
+        if (!t || !k) return;
+        bool on = t->btn->getToggleState();
+        t->btn->setAlpha(grpAlpha);
+        float ka = grpAlpha * (on ? 1.0f : 0.45f);
+        k->label->setAlpha(ka);
+        k->slider->setAlpha(ka);
+    };
+    setVoiceAlpha(tChordSw2, kChordKs2);
+    setVoiceAlpha(tChordSw3, kChordKs3);
+    setVoiceAlpha(tChordSw4, kChordKs4);
+
+    if (cPortaMode && kPortaTime)
+    {
+        float pa = (cPortaMode->box->getSelectedId() == 1) ? 0.45f : 1.0f;
+        kPortaTime->label->setAlpha(pa);
+        kPortaTime->slider->setAlpha(pa);
+    }
 }
 
 void S2VaveAudioProcessorEditor::refreshUnisonControls()
@@ -741,6 +873,7 @@ void S2VaveAudioProcessorEditor::refreshUnisonControls()
 void S2VaveAudioProcessorEditor::timerCallback()
 {
     refreshUnisonControls();
+    refreshChordControls();
     if (proc.consumeParamsNeedSync())
         proc.syncParamsFromEngine();
     if (proc.uiNeedsRefresh.exchange(false))

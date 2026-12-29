@@ -110,6 +110,13 @@ private:
     ChoiceItem *cChoMode, *cDlySync, *cRevType, *cPhrType, *cPhrStage, *cFxMode;
     juce::TextButton ecoBtn{"HQ MODE"};
 
+    /* Voice, Portamento & Chord Memory */
+    ChoiceItem *cPolyMode, *cPortaMode;
+    KnobItem *kPortaTime, *kChordKs2, *kChordKs3, *kChordKs4;
+    ToggleItem *tChordSw2, *tChordSw3, *tChordSw4;
+    juce::TextButton chMajBtn{"MAJ"}, chMinBtn{"MIN"}, chMaj7Btn{"M7"}, chMin7Btn{"m7"}, ch5thBtn{"5TH"}, chOctBtn{"OCT"};
+    void refreshChordControls();
+
     KnobItem *kDrawMult, *kChopOvtn, *kChopComb;
     ChoiceItem *cDrawSw;
     OscDrawComponent drawComp;
